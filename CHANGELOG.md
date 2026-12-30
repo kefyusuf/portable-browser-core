@@ -4,6 +4,45 @@ All notable changes to the portable browser decision core. Milestone evidence
 (PR number, accepted head, CI run) is recorded per entry and in each
 milestone document under `docs/milestones/`.
 
+## Post-M22 Hardening & Conformance (2026-12-30)
+
+Industry-standards audit follow-ups across security, semantics, packaging,
+host conformance, CI/CD, and Rust API ergonomics:
+
+- **Supply-chain & CI (#27, #33):** Bumped `url` to `=2.5.9` (resolving
+  `RUSTSEC-2026-0592`) and refreshed yanked/vulnerable transitive dev deps;
+  added weekly scheduled `cargo-deny` workflow (`supply-chain.yml`), pinned
+  CI CLI installs (`cargo-deny`, `cargo-fuzz`), audited `fuzz/` (`fuzz/deny.toml`
+  and Dependabot), isolated the `wasm-bindgen` trio in Dependabot, and added
+  a `RUSTDOCFLAGS="-D warnings" cargo doc` CI gate. (PRs #38, #45.)
+- **Parser totality & container invariants (#28, #29, ADR-023):** Guarded
+  `Workspace::from_workspace_text` embedded `tab_count` arithmetic with
+  `checked_add`, closed the `ContainerEvent::Tab(SetTitle | SetFavicon)`
+  validation bypass, rejected zero IDs / cursor-less non-empty snapshots,
+  and added total `IdSpaceExhausted` handling at `u64::MAX`. (PRs #39, #40.)
+- **Observation hardening (#30, ADR-024):** Gated `back`/`forward` in
+  `observe_text()` on `TabPhase::Active`, escaped control characters across
+  URLs/titles/favicons, and added trailing `[active]` markers on active tabs.
+  (PR #41.)
+- **WASM/npm packaging & bridge parity (#31, #32, ADR-025):** Aligned
+  session methods to throw genuine JS `Error` instances with stable codes,
+  exposed `move_window`, enforced `u32` ID bounds at session import, emitted
+  ESM/CJS sub-manifests (`pkg/{nodejs,bundler,web}/package.json`), added
+  typed TypeScript snapshot interfaces, switched CI packaging to `--release`,
+  and exercised `exports` at runtime via `require('../pkg')`. (PRs #42, #43.)
+- **Async host lifecycle & conformance (#37, ADR-026):** Specified
+  host-owned `(generation, attempt_id)` correlation, history traversal vs.
+  pending load semantics, and post-restore reconciliation in
+  `docs/webview-integration.md`, backed by synthetic Rust and Node
+  conformance suites (`host_conformance.rs`, `host-conformance.cjs`). (PR #44.)
+- **Rust API, performance, property testing & ADR-027 (#34, #36, #35):**
+  Implemented `Display` + `std::error::Error`, added `#[must_use]` and
+  doc-tests, moved parser duplicate checks to $O(n)$ `HashSet` with zero-join
+  embedded parsing, added `proptest` state-machine tests and upgraded fuzz
+  oracles, ruled ADR-027 URL edge cases (bare IPv6, prose colons, outer
+  control bytes, bare IDN), and reconciled documentation/workspace hygiene.
+  (PRs #46, #47.)
+
 ## M21 — Fuzz targets (2026-11-16)
 
 Coverage-guided fuzzing (cargo-fuzz, ADR-021) over the core's three text
@@ -104,7 +143,7 @@ v1). Corrects the M5 approximation over accepted semantics. (PR #11, head
 
 ## M10 — Workspace session over the JS bridge (2026-10-28)
 
-`WorkspaceBinding.workspaceSessionText()` / `workspaceSetSessionText(text)` —
+`WorkspaceBinding.workspace_session_text()` / `workspace_set_session_text(text)` —
 the ADR-012 workspace format exposed 1:1 over the bridge. (PR #10, head
 `1a4a83b`, ADR-013.)
 

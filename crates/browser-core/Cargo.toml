@@ -3,7 +3,7 @@ name = "browser-core"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
-description = "Pure deterministic navigation decision core"
+description = "Platform-independent, deterministic browser decision core for agents and LLMs"
 license.workspace = true
 publish = false
 

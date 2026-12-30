@@ -14,15 +14,14 @@ milestone history.
 
 ## Frozen boundary
 
-- Core: deterministic input -> decision. No OS APIs, WebView, browser UI, networking, filesystem, or persistence.
-- Host/browser adapters are not part of M1.
-- No tabs, history, bookmarks, rendering, or cross-platform wrappers before M1 is accepted.
+- Core (`crates/browser-core`): deterministic input → decision/effect request. No OS APIs, WebView, browser UI, networking, filesystem, clocks, randomness, or persistence I/O (ADR-004).
+- Host execution (network fetches, redirects, WebView rendering, load-attempt correlation, and session storage I/O) always stays outside the core (ADR-004, ADR-026).
 
-## M1 API
+## Navigation API
 
 `browser_core::resolve_navigation(&str) -> NavigationDecision`
 
-The result is exactly one of `Url(String)`, `Search(String)`, or `Rejection(RejectionReason)`. URL resolution **does not load or navigate** to the URL. Search resolution returns a query, not a search-engine URL.
+The result is exactly one of `Url(String)`, `Search(String)`, or `Rejection(RejectionReason)`. URL resolution **does not load or navigate** to the URL. Search resolution returns a query, not a search-engine URL (ADR-004, ADR-027).
 
 ## WebView integration
 
@@ -43,12 +42,14 @@ Requires Rust 1.98.1. From repository root:
 cargo fmt --all -- --check
 cargo test --workspace --locked
 cargo clippy --workspace --all-targets --locked -- -D warnings
+RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --locked
 cargo deny check
+cargo deny --manifest-path fuzz/Cargo.toml check
 rustup target add wasm32-unknown-unknown
 cargo check --workspace --locked --target wasm32-unknown-unknown
 ```
 
-The Cargo.lock file is checked in. CI uses --locked to reject unrecorded dependency resolution changes. CI must pass on Linux, macOS and Windows, with a WASM-target compile check, and runs `cargo deny check` (RustSec advisories, licenses, bans, sources) plus the npm assembly and Node smoke tests on Linux. See [M1 acceptance](docs/milestones/M1-navigation-core.md).
+The `Cargo.lock` file is checked in. CI uses `--locked` to reject unrecorded dependency resolution changes. CI runs on Linux, macOS, and Windows, with Ubuntu additionally verifying `rustdoc`, release WASM assembly, `wasm-bindgen-test`, `verify-targets.cjs`, `smoke.cjs`, `host-conformance.cjs`, `examples/agent-loop.cjs`, `cargo deny check` (workspace + `fuzz/`), and bounded `cargo-fuzz` campaigns under a pinned nightly. See [docs/architecture.md](docs/architecture.md) and [M1 acceptance](docs/milestones/M1-navigation-core.md).
 
 ## Milestones
 
@@ -61,8 +62,6 @@ The Cargo.lock file is checked in. CI uses --locked to reject unrecorded depende
 - **M6:** Session persistence — **DONE** (accepted and merged 2026-10-27; PR #6, head `d4dd983`).
 - **M7:** Window set (workspace) — **DONE** (accepted and merged 2026-10-27; PR #7, head `caa01b9`).
 - **M8:** WASM host binding — **DONE** (accepted and merged 2026-10-27; PR #8, head `fec6208`).
-
-The a–e roadmap is complete. No further milestone is predefined; the next scope starts from the ADRs' explicitly out-of-scope lists (workspace session format, npm packaging, WebView adapter, per-entry titles, favicons).
 - **M9:** Workspace session format — **DONE** (accepted and merged 2026-10-27; PR #9, head `f97e108`).
 - **M10:** Workspace session over the JS bridge — **DONE** (accepted and merged 2026-10-27; PR #10, head `1a4a83b`).
 - **M11:** Per-history-entry titles — **DONE** (accepted and merged 2026-10-27; PR #11, head `b32dcdb`).

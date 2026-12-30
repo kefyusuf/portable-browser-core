@@ -1,6 +1,6 @@
 # ADR-004 — M1 navigation resolution
 
-**Status:** Proposed for M1 reconstruction. Baseline-provenance decision resolved 2026-10-25 (reconstruction designated canonical — see M1 milestone); independent policy acceptance pending.
+**Status:** Accepted and merged 2026-10-25 (PR #1, accepted head `9779823`; baseline-provenance reconstruction designated canonical; edge cases later amended by ADR-027). See the M1 milestone for the evidence index.
 
 ## Context
 

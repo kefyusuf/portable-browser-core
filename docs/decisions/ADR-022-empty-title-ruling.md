@@ -1,6 +1,6 @@
 # ADR-022 — Empty title and favicon ≡ absent
 
-**Status:** Proposed (PR #25, 2026-11-16). Ruling surfaced by the M21 fuzz campaign; the maintainer approved the "empty ≡ absent" direction in-session before implementation. See the M22 milestone for the evidence index.
+**Status:** Accepted and merged 2026-11-16 (PR #25, accepted head `05dbb73`, CI run 43940915127). Ruling surfaced by the M21 fuzz campaign; see the M22 milestone for the evidence index.
 
 ## Context
 

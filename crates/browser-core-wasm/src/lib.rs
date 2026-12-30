@@ -225,6 +225,7 @@ impl Default for WorkspaceBinding {
 
 #[wasm_bindgen]
 impl WorkspaceBinding {
+    /// Creates an empty workspace bridge.
     #[wasm_bindgen(constructor)]
     pub fn new() -> WorkspaceBinding {
         WorkspaceBinding {
@@ -239,41 +240,51 @@ impl WorkspaceBinding {
         workspace_snapshot(&view, &TabEffect::None, None)
     }
 
+    /// Opens a new empty window at the end of the strip and activates it.
     #[wasm_bindgen(unchecked_return_type = "WorkspaceSnapshot")]
     pub fn new_window(&mut self) -> JsValue {
         self.handle(WorkspaceEvent::NewWindow)
     }
 
+    /// Closes the addressed window and applies the close-activation policy.
     #[wasm_bindgen(unchecked_return_type = "WorkspaceSnapshot")]
     pub fn close_window(&mut self, window: u32) -> JsValue {
         self.handle(WorkspaceEvent::CloseWindow(u64::from(window)))
     }
 
+    /// Makes the addressed window active without triggering any loads.
     #[wasm_bindgen(unchecked_return_type = "WorkspaceSnapshot")]
     pub fn activate_window(&mut self, window: u32) -> JsValue {
         self.handle(WorkspaceEvent::ActivateWindow(u64::from(window)))
     }
 
+    /// Repositions the addressed window to `to_index` (0-based) without
+    /// changing IDs or activation (ADR-018, ADR-025).
     #[wasm_bindgen(unchecked_return_type = "WorkspaceSnapshot")]
     pub fn move_window(&mut self, window: u32, to_index: usize) -> JsValue {
         self.handle(WorkspaceEvent::MoveWindow(u64::from(window), to_index))
     }
 
+    /// Appends a new tab to `window`, activates it, and optionally starts
+    /// navigating it to `initial`.
     #[wasm_bindgen(unchecked_return_type = "WorkspaceSnapshot")]
     pub fn container_new_tab(&mut self, window: u32, initial: Option<String>) -> JsValue {
         self.route(u64::from(window), ContainerEvent::NewTab(initial))
     }
 
+    /// Closes `tab` inside `window` and updates active tab selection.
     #[wasm_bindgen(unchecked_return_type = "WorkspaceSnapshot")]
     pub fn container_close_tab(&mut self, window: u32, tab: u32) -> JsValue {
         self.route(u64::from(window), ContainerEvent::CloseTab(u64::from(tab)))
     }
 
+    /// Activates `tab` inside `window` without reloading it.
     #[wasm_bindgen(unchecked_return_type = "WorkspaceSnapshot")]
     pub fn container_activate_tab(&mut self, window: u32, tab: u32) -> JsValue {
         self.route(u64::from(window), ContainerEvent::Activate(u64::from(tab)))
     }
 
+    /// Starts a pending navigation for `tab` inside `window` to `url`.
     #[wasm_bindgen(unchecked_return_type = "WorkspaceSnapshot")]
     pub fn container_navigate(&mut self, window: u32, tab: u32, url: &str) -> JsValue {
         self.route(
@@ -282,6 +293,7 @@ impl WorkspaceBinding {
         )
     }
 
+    /// Reports that the active pending load for `tab` committed.
     #[wasm_bindgen(unchecked_return_type = "WorkspaceSnapshot")]
     pub fn container_commit(&mut self, window: u32, tab: u32) -> JsValue {
         self.route(
@@ -290,6 +302,7 @@ impl WorkspaceBinding {
         )
     }
 
+    /// Reports that the active pending load for `tab` failed.
     #[wasm_bindgen(unchecked_return_type = "WorkspaceSnapshot")]
     pub fn container_fail(&mut self, window: u32, tab: u32) -> JsValue {
         self.route(
@@ -298,6 +311,7 @@ impl WorkspaceBinding {
         )
     }
 
+    /// Reports that the active pending load for `tab` was cancelled.
     #[wasm_bindgen(unchecked_return_type = "WorkspaceSnapshot")]
     pub fn container_stop(&mut self, window: u32, tab: u32) -> JsValue {
         self.route(
@@ -306,6 +320,7 @@ impl WorkspaceBinding {
         )
     }
 
+    /// Steps one entry backward in `tab`'s session history.
     #[wasm_bindgen(unchecked_return_type = "WorkspaceSnapshot")]
     pub fn container_back(&mut self, window: u32, tab: u32) -> JsValue {
         self.route(
@@ -314,6 +329,7 @@ impl WorkspaceBinding {
         )
     }
 
+    /// Steps one entry forward in `tab`'s session history.
     #[wasm_bindgen(unchecked_return_type = "WorkspaceSnapshot")]
     pub fn container_forward(&mut self, window: u32, tab: u32) -> JsValue {
         self.route(
@@ -322,6 +338,7 @@ impl WorkspaceBinding {
         )
     }
 
+    /// Re-emits the current committed entry of `tab` as a pending reload.
     #[wasm_bindgen(unchecked_return_type = "WorkspaceSnapshot")]
     pub fn container_reload(&mut self, window: u32, tab: u32) -> JsValue {
         self.route(
@@ -330,6 +347,7 @@ impl WorkspaceBinding {
         )
     }
 
+    /// Repositions `tab` inside `window` to `to_index` (0-based).
     #[wasm_bindgen(unchecked_return_type = "WorkspaceSnapshot")]
     pub fn container_move_tab(&mut self, window: u32, tab: u32, to_index: usize) -> JsValue {
         self.route(
@@ -338,6 +356,7 @@ impl WorkspaceBinding {
         )
     }
 
+    /// Reports or clears the page title for `tab`'s current or pending entry.
     #[wasm_bindgen(unchecked_return_type = "WorkspaceSnapshot")]
     pub fn container_set_title(&mut self, window: u32, tab: u32, title: Option<String>) -> JsValue {
         self.route(
@@ -346,6 +365,7 @@ impl WorkspaceBinding {
         )
     }
 
+    /// Reports or clears the favicon reference for `tab`'s current or pending entry.
     #[wasm_bindgen(unchecked_return_type = "WorkspaceSnapshot")]
     pub fn container_set_favicon(
         &mut self,

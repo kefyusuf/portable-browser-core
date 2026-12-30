@@ -1,6 +1,6 @@
 # ADR-021 — Fuzz tooling and surfaces
 
-**Status:** Proposed (2026-11-16) — see the M21 milestone for the scope draft. Semantics untouched; this ADR records a tooling and evidence-gate decision, in the style of ADR-011's tooling choice.
+**Status:** Accepted and merged 2026-11-16 (PR #24, accepted head `0e27262`, CI run 43947104997). See the M21 milestone for the evidence index. Semantics untouched; this ADR records a tooling and evidence-gate decision, in the style of ADR-011's tooling choice.
 
 ## Context
 
