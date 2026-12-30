@@ -41,10 +41,19 @@ pub struct EntrySnapshot {
 pub struct SnapshotError;
 
 impl SnapshotError {
+    #[must_use]
     pub const fn as_str(self) -> &'static str {
         "invalid_snapshot"
     }
 }
+
+impl std::fmt::Display for SnapshotError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+impl std::error::Error for SnapshotError {}
 
 /// One history entry: the normalized target URL and the host-reported title
 /// and favicon reference remembered for that page.
@@ -99,6 +108,7 @@ pub enum NoOpReason {
 }
 
 impl NoOpReason {
+    #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::UnexpectedEvent => "unexpected_event",
@@ -172,6 +182,21 @@ enum PendingTarget {
 /// Deterministic: the same event sequence over the same initial state yields
 /// identical states and effects on every platform. No clocks, no randomness,
 /// no environment reads.
+///
+/// # Examples
+///
+/// ```
+/// use browser_core::{TabEffect, TabEvent, TabMachine, TabPhase};
+///
+/// let mut tab = TabMachine::new();
+/// let loading = tab.handle(TabEvent::Navigate("https://example.com/".into()));
+/// assert_eq!(loading.state.phase, TabPhase::Loading);
+/// assert_eq!(loading.effect, TabEffect::StartLoad("https://example.com/".into()));
+///
+/// let active = tab.handle(TabEvent::Commit);
+/// assert_eq!(active.state.phase, TabPhase::Active);
+/// assert_eq!(active.state.current_url.as_deref(), Some("https://example.com/"));
+/// ```
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct TabMachine {
     entries: Vec<Entry>,
@@ -180,12 +205,14 @@ pub struct TabMachine {
 }
 
 impl TabMachine {
+    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
 
     /// The complete machine state. Serialization needs internals the view
     /// intentionally hides (history beyond the cursor, pending kind/title).
+    #[must_use]
     pub fn snapshot(&self) -> TabSnapshot {
         TabSnapshot {
             entries: self
@@ -251,6 +278,7 @@ impl TabMachine {
         })
     }
 
+    #[must_use]
     pub fn state(&self) -> TabStateView {
         let phase = if self.pending.is_some() {
             TabPhase::Loading
