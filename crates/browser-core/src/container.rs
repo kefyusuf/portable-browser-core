@@ -5,6 +5,8 @@
 //! activation, and id-addressed routing of M2 tab events so background tabs
 //! can report load outcomes. The container never performs a load.
 
+use std::collections::HashSet;
+
 use super::tab::{
     EntrySnapshot, NoOpReason, PendingSnapshot, TabEffect, TabEvent, TabMachine, TabOutcome,
     TabSnapshot, TabStateView,
@@ -55,6 +57,7 @@ pub enum ContainerNoOpReason {
 }
 
 impl ContainerNoOpReason {
+    #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::UnknownTab => "unknown_tab",
@@ -112,6 +115,21 @@ struct Slot {
 /// Deterministic: the same event sequence over a fresh container yields
 /// identical ids, states, and effects on every platform. Tab ids come from a
 /// sequential counter starting at 1 and are never reused.
+///
+/// # Examples
+///
+/// ```
+/// use browser_core::{ContainerEvent, TabContainer, TabEvent};
+///
+/// let mut container = TabContainer::new();
+/// container.handle(ContainerEvent::NewTab(Some("https://example.com/".into())));
+/// container.handle(ContainerEvent::Tab(1, TabEvent::Commit));
+///
+/// let text = container.to_session_text();
+/// let restored = TabContainer::from_session_text(&text)?;
+/// assert_eq!(restored, container);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct TabContainer {
     slots: Vec<Slot>,
@@ -130,16 +148,19 @@ impl Default for TabContainer {
 }
 
 impl TabContainer {
+    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
 
     /// The next sequential tab id to be assigned (always `>= 1` and strictly
     /// greater than every live tab's id).
+    #[must_use]
     pub fn next_id(&self) -> u64 {
         self.next_id
     }
 
+    #[must_use]
     pub fn state(&self) -> ContainerView {
         ContainerView {
             active_id: self.active,
@@ -348,10 +369,19 @@ pub(crate) const SESSION_MAGIC: &str = "browser-core-session\t2";
 pub struct SessionParseError;
 
 impl SessionParseError {
+    #[must_use]
     pub const fn as_str(self) -> &'static str {
         "malformed_session"
     }
 }
+
+impl std::fmt::Display for SessionParseError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+impl std::error::Error for SessionParseError {}
 
 fn escape_field(value: &str) -> String {
     let mut out = String::with_capacity(value.len());
@@ -474,9 +504,103 @@ fn parse_entry_field(field: &str) -> Result<EntrySnapshot, SessionParseError> {
     })
 }
 
+fn parse_pending_field(pending_field: &str) -> Result<Option<PendingSnapshot>, SessionParseError> {
+    match pending_field {
+        "-" => Ok(None),
+        "reload" => Ok(Some(PendingSnapshot::Reload)),
+        value => {
+            let rest = value.strip_prefix("fresh:").ok_or(SessionParseError)?;
+            let (url, rest) = split_unescaped_tilde(rest);
+            let url = unescape_field(url).ok_or(SessionParseError)?;
+            let (title, favicon) = match rest {
+                None => (None, None),
+                Some(rest) => {
+                    let (title, favicon) = split_unescaped_tilde(rest);
+                    let title = optional_segment(title)?;
+                    let favicon = match favicon {
+                        None => None,
+                        Some(favicon) => optional_segment(favicon)?,
+                    };
+                    (title, favicon)
+                }
+            };
+            Ok(Some(PendingSnapshot::Fresh {
+                url,
+                title,
+                favicon,
+            }))
+        }
+    }
+}
+
+fn parse_tab_line(
+    line: &str,
+    version: u8,
+    next_id: u64,
+    seen_ids: &mut HashSet<u64>,
+) -> Result<Slot, SessionParseError> {
+    let fields: Vec<&str> = line.split('\t').collect();
+    // v1: `tab <id> <title> <cursor> <pending> [entries…]` (≥5);
+    // v2: `tab <id> <cursor> <pending> [entries…]` (≥4).
+    let min_fields = if version == 1 { 5 } else { 4 };
+    if fields.len() < min_fields || fields[0] != "tab" {
+        return Err(SessionParseError);
+    }
+    let id: u64 = fields[1].parse().map_err(|_| SessionParseError)?;
+    if id == 0 || id >= next_id || !seen_ids.insert(id) {
+        return Err(SessionParseError);
+    }
+    let (title, cursor_field, pending_field, entry_fields) = match version {
+        1 => (
+            parse_v1_title_field(fields[2])?,
+            fields[3],
+            fields[4],
+            &fields[5..],
+        ),
+        _ => (None, fields[2], fields[3], &fields[4..]),
+    };
+    let cursor: Option<usize> = match cursor_field {
+        "-" => None,
+        value => Some(value.parse().map_err(|_| SessionParseError)?),
+    };
+    let pending = parse_pending_field(pending_field)?;
+    let mut entries: Vec<EntrySnapshot> = entry_fields
+        .iter()
+        .map(|field| {
+            if version == 1 {
+                Ok(EntrySnapshot {
+                    url: unescape_field(field).ok_or(SessionParseError)?,
+                    title: None,
+                    favicon: None,
+                })
+            } else {
+                parse_entry_field(field)
+            }
+        })
+        .collect::<Result<_, _>>()?;
+    // v1 compatibility: the tab-level title maps onto the current
+    // entry (it was "the last reported title"); with no entry it is
+    // dropped, matching the `nothing_to_title` semantics.
+    if version == 1 {
+        if let (Some(title), Some(cursor)) = (title, cursor) {
+            if let Some(entry) = entries.get_mut(cursor) {
+                entry.title = Some(title);
+            }
+        }
+    }
+    let machine = TabMachine::from_snapshot(TabSnapshot {
+        entries,
+        cursor,
+        pending,
+    })
+    .map_err(|_| SessionParseError)?;
+    Ok(Slot { id, machine })
+}
+
 impl TabContainer {
     /// Serializes the complete container state to deterministic text (format
     /// v2). The core performs no I/O; hosts own reading and writing the bytes.
+    #[must_use]
     pub fn to_session_text(&self) -> String {
         let mut out = String::new();
         out.push_str(SESSION_MAGIC);
@@ -539,15 +663,18 @@ impl TabContainer {
     }
 
     /// Parses session text produced by `to_session_text` (format v2) or by
-    /// the M6 v1 writer (entries are bare URLs; all titles are `None`).
-    /// Validating and total: malformed input yields `SessionParseError`,
-    /// never a panic.
+    /// the M6 v1 writer (mapping a legacy v1 tab-level title onto the current
+    /// entry per ADR-014). Validating and total: malformed input yields
+    /// `SessionParseError`, never a panic.
     pub fn from_session_text(text: &str) -> Result<Self, SessionParseError> {
         let mut lines: Vec<&str> = text.split('\n').collect();
         if lines.last() == Some(&"") {
             lines.pop();
         }
+        Self::from_session_lines(&lines)
+    }
 
+    pub(crate) fn from_session_lines(lines: &[&str]) -> Result<Self, SessionParseError> {
         let version = match lines.first() {
             Some(&SESSION_MAGIC) => 2,
             Some(&SESSION_MAGIC_V1) => 1,
@@ -573,94 +700,9 @@ impl TabContainer {
         // finding). The `slots.len() != tab_count` check below keeps the
         // validation total; memory stays proportional to the input.
         let mut slots = Vec::new();
+        let mut seen_ids = HashSet::new();
         for line in lines.iter().skip(2) {
-            let fields: Vec<&str> = line.split('\t').collect();
-            // v1: `tab <id> <title> <cursor> <pending> [entries…]` (≥5);
-            // v2: `tab <id> <cursor> <pending> [entries…]` (≥4).
-            let min_fields = if version == 1 { 5 } else { 4 };
-            if fields.len() < min_fields || fields[0] != "tab" {
-                return Err(SessionParseError);
-            }
-            let id: u64 = fields[1].parse().map_err(|_| SessionParseError)?;
-            if id == 0 || slots.iter().any(|slot: &Slot| slot.id == id) || id >= next_id {
-                return Err(SessionParseError);
-            }
-            // v1: `tab <id> <title> <cursor> <pending> <entries…>`;
-            // v2: the title field moved into the entries.
-            let (title, cursor_field, pending_field, entry_fields) = match version {
-                1 => (
-                    parse_v1_title_field(fields[2])?,
-                    fields[3],
-                    fields[4],
-                    &fields[5..],
-                ),
-                _ => (None, fields[2], fields[3], &fields[4..]),
-            };
-            let cursor: Option<usize> = match cursor_field {
-                "-" => None,
-                value => Some(value.parse().map_err(|_| SessionParseError)?),
-            };
-            let pending: Option<PendingSnapshot> = match pending_field {
-                "-" => None,
-                "reload" => Some(PendingSnapshot::Reload),
-                value => {
-                    let rest = value
-                        .strip_prefix("fresh:")
-                        .ok_or(SessionParseError)?
-                        .to_owned();
-                    let (url, rest) = split_unescaped_tilde(&rest);
-                    let url = unescape_field(url).ok_or(SessionParseError)?;
-                    let (title, favicon) = match rest {
-                        None => (None, None),
-                        Some(rest) => {
-                            let (title, favicon) = split_unescaped_tilde(rest);
-                            let title = optional_segment(title)?;
-                            let favicon = match favicon {
-                                None => None,
-                                Some(favicon) => optional_segment(favicon)?,
-                            };
-                            (title, favicon)
-                        }
-                    };
-                    Some(PendingSnapshot::Fresh {
-                        url,
-                        title,
-                        favicon,
-                    })
-                }
-            };
-            let entries: Vec<EntrySnapshot> = entry_fields
-                .iter()
-                .map(|field| {
-                    if version == 1 {
-                        Ok(EntrySnapshot {
-                            url: unescape_field(field).ok_or(SessionParseError)?,
-                            title: None,
-                            favicon: None,
-                        })
-                    } else {
-                        parse_entry_field(field)
-                    }
-                })
-                .collect::<Result<_, _>>()?;
-            // v1 compatibility: the tab-level title maps onto the current
-            // entry (it was "the last reported title"); with no entry it is
-            // dropped, matching the new `nothing_to_title` semantics.
-            let mut entries = entries;
-            if version == 1 {
-                if let (Some(title), Some(cursor)) = (title, cursor) {
-                    if let Some(entry) = entries.get_mut(cursor) {
-                        entry.title = Some(title);
-                    }
-                }
-            }
-            let machine = TabMachine::from_snapshot(TabSnapshot {
-                entries,
-                cursor,
-                pending,
-            })
-            .map_err(|_| SessionParseError)?;
-            slots.push(Slot { id, machine });
+            slots.push(parse_tab_line(line, version, next_id, &mut seen_ids)?);
         }
 
         if slots.len() != tab_count {
@@ -668,9 +710,7 @@ impl TabContainer {
         }
         match active {
             None if !slots.is_empty() => return Err(SessionParseError),
-            Some(id) if !slots.iter().any(|slot| slot.id == id) => {
-                return Err(SessionParseError);
-            }
+            Some(id) if !seen_ids.contains(&id) => return Err(SessionParseError),
             _ => {}
         }
 

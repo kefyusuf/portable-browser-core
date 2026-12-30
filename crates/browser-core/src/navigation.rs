@@ -16,6 +16,7 @@ pub enum RejectionReason {
 }
 
 impl RejectionReason {
+    #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::EmptyInput => "empty_input",
@@ -30,6 +31,26 @@ impl RejectionReason {
 /// Explicit HTTP(S) URLs and recognizable bare hostnames produce URLs.
 /// Ambiguous numeric dot sequences (e.g. 127.1) remain search queries.
 /// Other URI schemes are denied rather than sent to a search provider.
+///
+/// # Examples
+///
+/// ```
+/// use browser_core::{resolve_navigation, NavigationDecision, RejectionReason};
+///
+/// assert_eq!(
+///     resolve_navigation("example.com"),
+///     NavigationDecision::Url("https://example.com/".to_owned()),
+/// );
+/// assert_eq!(
+///     resolve_navigation("rust language"),
+///     NavigationDecision::Search("rust language".to_owned()),
+/// );
+/// assert_eq!(
+///     resolve_navigation("javascript:alert(1)"),
+///     NavigationDecision::Rejection(RejectionReason::UnsupportedScheme),
+/// );
+/// ```
+#[must_use]
 pub fn resolve_navigation(raw: &str) -> NavigationDecision {
     let input = raw.trim();
     if input.is_empty() {
@@ -155,13 +176,18 @@ fn looks_like_bare_host(input: &str) -> bool {
 }
 
 fn is_ipv4_quad(host: &str) -> bool {
-    let parts: Vec<&str> = host.split('.').collect();
-    parts.len() == 4
-        && parts.iter().all(|part| {
-            !part.is_empty()
-                && part.bytes().all(|c| c.is_ascii_digit())
-                // WHATWG URL parsing may interpret leading-zero values as octal.
-                && (*part == "0" || !part.starts_with('0'))
-                && part.parse::<u8>().is_ok()
-        })
+    let mut count = 0usize;
+    for part in host.split('.') {
+        count += 1;
+        if count > 4
+            || part.is_empty()
+            || !part.bytes().all(|c| c.is_ascii_digit())
+            // WHATWG URL parsing may interpret leading-zero values as octal.
+            || (part != "0" && part.starts_with('0'))
+            || part.parse::<u8>().is_err()
+        {
+            return false;
+        }
+    }
+    count == 4
 }

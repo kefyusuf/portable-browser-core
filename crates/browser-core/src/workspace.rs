@@ -5,6 +5,8 @@
 //! activation, and id-addressed routing of M3 container events. The
 //! workspace never performs a load.
 
+use std::collections::HashSet;
+
 use super::container::{ContainerEvent, ContainerOutcome, ContainerView, TabContainer};
 use super::tab::{TabEffect, TabPhase};
 
@@ -38,6 +40,7 @@ pub enum WorkspaceNoOpReason {
 }
 
 impl WorkspaceNoOpReason {
+    #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::UnknownWindow => "unknown_window",
@@ -85,6 +88,7 @@ pub enum WorkspaceSessionError {
 }
 
 impl WorkspaceSessionError {
+    #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::UnknownWindow => "unknown_window",
@@ -92,6 +96,14 @@ impl WorkspaceSessionError {
         }
     }
 }
+
+impl std::fmt::Display for WorkspaceSessionError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+impl std::error::Error for WorkspaceSessionError {}
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 struct WindowSlot {
@@ -104,6 +116,25 @@ struct WindowSlot {
 /// Deterministic: the same event sequence over a fresh workspace yields
 /// identical ids, states, and effects on every platform. Window ids come
 /// from a sequential counter starting at 1 and are never reused.
+///
+/// # Examples
+///
+/// ```
+/// use browser_core::{ContainerEvent, TabEvent, Workspace, WorkspaceEvent};
+///
+/// let mut workspace = Workspace::new();
+/// workspace.handle(WorkspaceEvent::NewWindow);
+/// workspace.handle(WorkspaceEvent::Container(
+///     1,
+///     ContainerEvent::NewTab(Some("https://example.com/".into())),
+/// ));
+/// workspace.handle(WorkspaceEvent::Container(1, ContainerEvent::Tab(1, TabEvent::Commit)));
+///
+/// assert!(workspace.observe_text().contains("tab 1 active url=https://example.com/"));
+/// let restored = Workspace::from_workspace_text(&workspace.to_workspace_text())?;
+/// assert_eq!(restored, workspace);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Workspace {
     windows: Vec<WindowSlot>,
@@ -122,18 +153,21 @@ impl Default for Workspace {
 }
 
 impl Workspace {
+    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
 
     /// The next sequential window id to be assigned (always `>= 1` and
     /// strictly greater than every live window's id).
+    #[must_use]
     pub fn next_id(&self) -> u64 {
         self.next_id
     }
 
     /// The largest `next_id` counter across all embedded window containers
     /// (`1` when the workspace has no windows).
+    #[must_use]
     pub fn max_container_next_id(&self) -> u64 {
         self.windows
             .iter()
@@ -142,6 +176,7 @@ impl Workspace {
             .unwrap_or(1)
     }
 
+    #[must_use]
     pub fn state(&self) -> WorkspaceView {
         WorkspaceView {
             active_window_id: self.active,
@@ -234,6 +269,7 @@ impl Workspace {
 
     /// The M6 session text of the addressed window's container, or `None`
     /// when the window does not exist. Pure access for host bridges.
+    #[must_use]
     pub fn container_session_text(&self, window: u64) -> Option<String> {
         let index = self.window_index(window)?;
         Some(self.windows[index].container.to_session_text())
@@ -305,20 +341,27 @@ const WORKSPACE_MAGIC: &str = "browser-core-workspace\t1";
 pub struct WorkspaceParseError;
 
 impl WorkspaceParseError {
+    #[must_use]
     pub const fn as_str(self) -> &'static str {
         "malformed_workspace"
     }
 }
 
+impl std::fmt::Display for WorkspaceParseError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+impl std::error::Error for WorkspaceParseError {}
+
 impl Workspace {
-    /// Serializes the complete workspace state to deterministic text,
-    /// embedding each window's M6 container session verbatim. The core
-    /// performs no I/O; hosts own reading and writing the bytes.
-    /// The agent observation text (ADR-019): a deterministic, compact,
-    /// token-efficient projection of the workspace for LLM prompts. Line 1
-    /// summarizes the strip; one line per window; one line per tab with its
-    /// phase, URLs, quoted title/favicon, and the phase-derived list of
-    /// actions the agent may take next.
+    /// The agent observation text (ADR-019, amended by ADR-024): a
+    /// deterministic, compact, token-efficient projection of the workspace
+    /// for LLM prompts. Line 1 summarizes the strip; one line per window;
+    /// one line per tab with its phase, escaped URLs, quoted title/favicon,
+    /// phase-derived action list, and `[active]` marker.
+    #[must_use]
     pub fn observe_text(&self) -> String {
         let mut out = String::new();
         out.push_str("workspace windows=");
@@ -381,6 +424,10 @@ impl Workspace {
         out
     }
 
+    /// Serializes the complete workspace state to deterministic text,
+    /// embedding each window's M6 container session verbatim. The core
+    /// performs no I/O; hosts own reading and writing the bytes.
+    #[must_use]
     pub fn to_workspace_text(&self) -> String {
         let mut out = String::new();
         out.push_str(WORKSPACE_MAGIC);
@@ -439,6 +486,7 @@ impl Workspace {
         // (M21 fuzz finding — same totality repair as the container parser).
         // The `cursor != lines.len()` check below stays the gate.
         let mut windows = Vec::new();
+        let mut seen_ids = HashSet::new();
         let mut cursor = 2usize;
         for _ in 0..window_count {
             let line = lines.get(cursor).ok_or(WorkspaceParseError)?;
@@ -447,7 +495,7 @@ impl Workspace {
                 return Err(WorkspaceParseError);
             }
             let id: u64 = fields[1].parse().map_err(|_| WorkspaceParseError)?;
-            if id == 0 || windows.iter().any(|slot: &WindowSlot| slot.id == id) || id >= next_id {
+            if id == 0 || id >= next_id || !seen_ids.insert(id) {
                 return Err(WorkspaceParseError);
             }
 
@@ -457,7 +505,7 @@ impl Workspace {
             let block_start = cursor + 1;
             let magic_ok = matches!(
                 lines.get(block_start),
-                Some(&super::container::SESSION_MAGIC) | Some(&super::container::SESSION_MAGIC_V1)
+                Some(&super::container::SESSION_MAGIC | &super::container::SESSION_MAGIC_V1)
             );
             if !magic_ok {
                 return Err(WorkspaceParseError);
@@ -480,9 +528,8 @@ impl Workspace {
             if block_end > lines.len() {
                 return Err(WorkspaceParseError);
             }
-            let block = lines[block_start..block_end].join("\n");
-            let container =
-                TabContainer::from_session_text(&block).map_err(|_| WorkspaceParseError)?;
+            let container = TabContainer::from_session_lines(&lines[block_start..block_end])
+                .map_err(|_| WorkspaceParseError)?;
 
             windows.push(WindowSlot { id, container });
             cursor = block_end;
@@ -493,9 +540,7 @@ impl Workspace {
         }
         match active {
             None if !windows.is_empty() => return Err(WorkspaceParseError),
-            Some(id) if !windows.iter().any(|slot| slot.id == id) => {
-                return Err(WorkspaceParseError);
-            }
+            Some(id) if !seen_ids.contains(&id) => return Err(WorkspaceParseError),
             _ => {}
         }
 
