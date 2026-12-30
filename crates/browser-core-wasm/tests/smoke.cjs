@@ -40,4 +40,32 @@ assert.strictEqual(titled.windows[0].container.tabs[0].title, 'Example Domain');
 const unknown = workspace.container_new_tab(99, 'https://x.test/');
 assert.strictEqual(unknown.noop, 'unknown_window');
 
+// Window reordering parity (M15 / ADR-025).
+workspace.new_window();
+const moved = workspace.move_window(2, 0);
+assert.strictEqual(moved.noop, null);
+assert.strictEqual(moved.windows[0].id, 2);
+assert.strictEqual(moved.windows[1].id, 1);
+assert.strictEqual(workspace.move_window(99, 0).noop, 'unknown_window');
+assert.strictEqual(workspace.move_window(2, 9).noop, 'index_out_of_range');
+
+// Session boundary methods throw JS Error instances with stable error codes (ADR-025).
+assert.throws(
+  () => workspace.container_session_text(999),
+  (err) => err instanceof Error && err.message === 'unknown_window'
+);
+assert.throws(
+  () => workspace.container_set_session_text(1, 'garbage'),
+  (err) => err instanceof Error && err.message === 'malformed_session'
+);
+assert.throws(
+  () => workspace.workspace_set_session_text('garbage'),
+  (err) => err instanceof Error && err.message === 'malformed_workspace'
+);
+const overU32 = `browser-core-workspace\t1\nheader\t0\t4294967296\t-\n`;
+assert.throws(
+  () => workspace.workspace_set_session_text(overU32),
+  (err) => err instanceof Error && err.message === 'id_out_of_range'
+);
+
 console.log('npm package smoke test passed');

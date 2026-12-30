@@ -126,6 +126,22 @@ impl Workspace {
         Self::default()
     }
 
+    /// The next sequential window id to be assigned (always `>= 1` and
+    /// strictly greater than every live window's id).
+    pub fn next_id(&self) -> u64 {
+        self.next_id
+    }
+
+    /// The largest `next_id` counter across all embedded window containers
+    /// (`1` when the workspace has no windows).
+    pub fn max_container_next_id(&self) -> u64 {
+        self.windows
+            .iter()
+            .map(|slot| slot.container.next_id())
+            .max()
+            .unwrap_or(1)
+    }
+
     pub fn state(&self) -> WorkspaceView {
         WorkspaceView {
             active_window_id: self.active,
