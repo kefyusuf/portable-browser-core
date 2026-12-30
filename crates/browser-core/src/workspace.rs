@@ -441,7 +441,10 @@ impl Workspace {
             let tab_count: usize = container_header[1]
                 .parse()
                 .map_err(|_| WorkspaceParseError)?;
-            let block_end = block_start + 2 + tab_count;
+            let block_end = block_start
+                .checked_add(2)
+                .and_then(|end| end.checked_add(tab_count))
+                .ok_or(WorkspaceParseError)?;
             if block_end > lines.len() {
                 return Err(WorkspaceParseError);
             }

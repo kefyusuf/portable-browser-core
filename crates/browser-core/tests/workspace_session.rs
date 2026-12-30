@@ -276,3 +276,22 @@ fn workspace_parser_rejects_malformed_sessions() {
     let _ = WorkspaceParseError.as_str();
     let _ = WorkspaceSessionError::UnknownWindow.as_str();
 }
+
+#[test]
+fn workspace_parser_rejects_overflowing_embedded_tab_count() {
+    let max = usize::MAX;
+    let near_max = usize::MAX - 2;
+    let max_case = format!(
+        "browser-core-workspace\t1\nheader\t1\t2\t1\nwindow\t1\nbrowser-core-session\t2\nheader\t{max}\t1\t-\n"
+    );
+    let near_max_case = format!(
+        "browser-core-workspace\t1\nheader\t1\t2\t1\nwindow\t1\nbrowser-core-session\t2\nheader\t{near_max}\t1\t-\n"
+    );
+    for (label, text) in [
+        ("usize::MAX tab_count", max_case),
+        ("usize::MAX - 2 tab_count", near_max_case),
+    ] {
+        let error = Workspace::from_workspace_text(&text).expect_err(label);
+        assert_eq!(error.as_str(), "malformed_workspace", "{label}");
+    }
+}
