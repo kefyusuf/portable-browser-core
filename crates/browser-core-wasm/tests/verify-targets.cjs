@@ -27,6 +27,7 @@ const publicNames = [
   'new_window',
   'close_window',
   'activate_window',
+  'move_window',
   'container_new_tab',
   'container_navigate',
   'container_commit',

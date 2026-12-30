@@ -134,6 +134,12 @@ impl TabContainer {
         Self::default()
     }
 
+    /// The next sequential tab id to be assigned (always `>= 1` and strictly
+    /// greater than every live tab's id).
+    pub fn next_id(&self) -> u64 {
+        self.next_id
+    }
+
     pub fn state(&self) -> ContainerView {
         ContainerView {
             active_id: self.active,

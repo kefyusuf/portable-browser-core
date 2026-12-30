@@ -3,9 +3,17 @@
 //! Empty on host targets; see ADR-011's evidence gate.
 
 use browser_core_wasm::{resolve_navigation, WorkspaceBinding};
-use js_sys::{Array, Reflect};
+use js_sys::{Array, Error, Reflect};
 use wasm_bindgen::{JsCast, JsValue};
 use wasm_bindgen_test::*;
+
+fn error_message(value: JsValue) -> String {
+    value
+        .dyn_into::<Error>()
+        .expect("session error must be a JS Error instance")
+        .message()
+        .into()
+}
 
 fn get(value: &JsValue, key: &str) -> JsValue {
     Reflect::get(value, &key.into()).expect("property read")
@@ -173,17 +181,33 @@ fn session_passthrough_round_trips() {
         .expect("session text for window 2");
     assert_eq!(restored, text);
 
-    // Malformed text is rejected as a result, not an exception.
+    // Malformed text throws a JS Error with code `"malformed_session"`.
     let error = workspace
         .container_set_session_text(1, "garbage")
         .expect_err("malformed session");
-    assert_eq!(error.as_string(), Some("malformed_session".to_owned()));
+    assert_eq!(error_message(error), "malformed_session");
 
-    // Unknown window errors, never throws.
+    // Out-of-range u32 IDs are rejected with `"id_out_of_range"` without mutating state.
+    let over_u32 = format!(
+        "browser-core-session\t2\nheader\t1\t{}\t1\ntab\t1\t-\t-\n",
+        u64::from(u32::MAX) + 1
+    );
+    let error = workspace
+        .container_set_session_text(1, &over_u32)
+        .expect_err("id out of u32 range");
+    assert_eq!(error_message(error), "id_out_of_range");
+    assert_eq!(
+        workspace
+            .container_session_text(1)
+            .expect("window 1 unchanged"),
+        text
+    );
+
+    // Unknown window throws a JS Error with code `"unknown_window"`.
     let error = workspace
         .container_session_text(42)
         .expect_err("unknown window");
-    assert_eq!(error.as_string(), Some("unknown_window".to_owned()));
+    assert_eq!(error_message(error), "unknown_window");
 }
 
 #[wasm_bindgen_test]
@@ -256,9 +280,38 @@ fn workspace_session_passthrough_round_trips() {
     assert_eq!(str_of(&tab, "title"), Some("Example Domain".into()));
     assert_eq!(str_of(&tab, "currentUrl"), Some("https://a.test/".into()));
 
-    // Malformed text is rejected as a result, not an exception.
+    // Malformed text throws a JS Error with code `"malformed_workspace"`.
     let error = fresh
         .workspace_set_session_text("garbage")
         .expect_err("malformed workspace");
-    assert_eq!(error.as_string(), Some("malformed_workspace".to_owned()));
+    assert_eq!(error_message(error), "malformed_workspace");
+
+    // Out-of-range u32 window/tab counters are rejected without mutating state.
+    let over_u32_ws = format!(
+        "browser-core-workspace\t1\nheader\t0\t{}\t-\n",
+        u64::from(u32::MAX) + 1
+    );
+    let error = fresh
+        .workspace_set_session_text(&over_u32_ws)
+        .expect_err("workspace id out of u32 range");
+    assert_eq!(error_message(error), "id_out_of_range");
+    assert_eq!(fresh.workspace_session_text(), text);
+}
+
+#[wasm_bindgen_test]
+fn move_window_reorders_and_reports_noops() {
+    let mut workspace = WorkspaceBinding::new();
+    workspace.new_window();
+    workspace.new_window();
+    let snapshot = workspace.move_window(2, 0);
+    assert!(get(&snapshot, "noop").is_null());
+    assert_eq!(f64_of(&get(&window_at(&snapshot, 0), "id")), 2.0);
+    assert_eq!(f64_of(&get(&window_at(&snapshot, 1), "id")), 1.0);
+    assert_eq!(num_of(&snapshot, "activeWindowId"), 2.0);
+
+    let unknown = workspace.move_window(99, 0);
+    assert_eq!(str_of(&unknown, "noop"), Some("unknown_window".into()));
+
+    let oob = workspace.move_window(2, 5);
+    assert_eq!(str_of(&oob, "noop"), Some("index_out_of_range".into()));
 }

@@ -1,16 +1,27 @@
 //! Thin, decision-free JS bridge over the browser decision core.
 //!
 //! Every decision stays in `browser-core`; this crate only converts types.
-//! Invalid events return `{ noop }` results and never throw. Returned URLs
-//! and `start_load` effects are requests, never authorizations: the JS host
-//! owns DNS, fetches, redirects, and execution.
+//! Event methods are total: invalid events return `{ noop }` results and never
+//! throw. Session boundary methods (`container_session_text`,
+//! `container_set_session_text`, `workspace_set_session_text`) throw a JS
+//! `Error` carrying a stable error code message on failure (ADR-025).
+//! Returned URLs and `start_load` effects are requests, never authorizations:
+//! the JS host owns DNS, fetches, redirects, and execution.
 
 use browser_core::{
-    resolve_navigation as core_resolve_navigation, ContainerEvent, NavigationDecision, TabEffect,
-    TabEvent, TabPhase, Workspace, WorkspaceEvent,
+    resolve_navigation as core_resolve_navigation, ContainerEvent, NavigationDecision,
+    TabContainer, TabEffect, TabEvent, TabPhase, Workspace, WorkspaceEvent,
 };
-use js_sys::{Array, Object, Reflect};
+use js_sys::{Array, Error, Object, Reflect};
 use wasm_bindgen::prelude::*;
+
+fn js_error(code: &str) -> JsValue {
+    Error::new(code).into()
+}
+
+fn fits_u32_counter(next_id: u64) -> bool {
+    next_id <= u64::from(u32::MAX)
+}
 
 fn set_optional_string(target: &Object, key: &str, value: Option<&str>) {
     let value = match value {
@@ -200,6 +211,10 @@ impl WorkspaceBinding {
         self.handle(WorkspaceEvent::ActivateWindow(u64::from(window)))
     }
 
+    pub fn move_window(&mut self, window: u32, to_index: usize) -> JsValue {
+        self.handle(WorkspaceEvent::MoveWindow(u64::from(window), to_index))
+    }
+
     pub fn container_new_tab(&mut self, window: u32, initial: Option<String>) -> JsValue {
         self.route(u64::from(window), ContainerEvent::NewTab(initial))
     }
@@ -287,29 +302,46 @@ impl WorkspaceBinding {
         )
     }
 
-    /// The M6 session text of the addressed window's container. Errors with
-    /// `"unknown_window"` when the window does not exist.
+    /// The M6 session text of the addressed window's container.
+    ///
+    /// Throws a JS `Error` with message `"unknown_window"` when the window does
+    /// not exist (ADR-025).
     pub fn container_session_text(&self, window: u32) -> Result<String, JsValue> {
         match self.workspace.container_session_text(u64::from(window)) {
             Some(text) => Ok(text),
-            None => Err("unknown_window".into()),
+            None => Err(js_error("unknown_window")),
         }
     }
 
     /// Restores the addressed window's container from M6 session text.
-    /// Errors with `"unknown_window"` or `"malformed_session"`; never throws
-    /// for structurally invalid input.
+    ///
+    /// Throws a JS `Error` with message `"unknown_window"`,
+    /// `"malformed_session"`, or `"id_out_of_range"` (when any tab id or
+    /// counter exceeds the `u32` JS bridge bound) without mutating state
+    /// (ADR-025).
     pub fn container_set_session_text(
         &mut self,
         window: u32,
         text: &str,
     ) -> Result<JsValue, JsValue> {
+        if self
+            .workspace
+            .container_session_text(u64::from(window))
+            .is_none()
+        {
+            return Err(js_error("unknown_window"));
+        }
+        let parsed =
+            TabContainer::from_session_text(text).map_err(|_| js_error("malformed_session"))?;
+        if !fits_u32_counter(parsed.next_id()) {
+            return Err(js_error("id_out_of_range"));
+        }
         match self
             .workspace
             .set_container_session_text(u64::from(window), text)
         {
             Ok(()) => Ok(self.snapshot()),
-            Err(error) => Err(error.as_str().into()),
+            Err(error) => Err(js_error(error.as_str())),
         }
     }
 
@@ -325,16 +357,21 @@ impl WorkspaceBinding {
     }
 
     /// Replaces the whole workspace from ADR-012 session text — window ids,
-    /// tab ids, and both id counters come from the text. Errors with
-    /// `"malformed_workspace"`; never throws for structurally invalid input.
+    /// tab ids, and both id counters come from the text.
+    ///
+    /// Throws a JS `Error` with message `"malformed_workspace"` or
+    /// `"id_out_of_range"` (when any window/tab id or counter exceeds the
+    /// `u32` JS bridge bound) without mutating state (ADR-025).
     pub fn workspace_set_session_text(&mut self, text: &str) -> Result<JsValue, JsValue> {
-        match Workspace::from_workspace_text(text) {
-            Ok(workspace) => {
-                self.workspace = workspace;
-                Ok(self.snapshot())
-            }
-            Err(error) => Err(error.as_str().into()),
+        let workspace =
+            Workspace::from_workspace_text(text).map_err(|error| js_error(error.as_str()))?;
+        if !fits_u32_counter(workspace.next_id())
+            || !fits_u32_counter(workspace.max_container_next_id())
+        {
+            return Err(js_error("id_out_of_range"));
         }
+        self.workspace = workspace;
+        Ok(self.snapshot())
     }
 
     fn handle(&mut self, event: WorkspaceEvent) -> JsValue {
