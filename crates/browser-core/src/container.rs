@@ -50,6 +50,8 @@ pub enum ContainerNoOpReason {
     InvalidFavicon,
     /// There is no history entry to attach a favicon to (ADR-015).
     NothingToFavicon,
+    /// The sequential tab id counter cannot advance without overflowing `u64` (ADR-023).
+    IdSpaceExhausted,
 }
 
 impl ContainerNoOpReason {
@@ -61,6 +63,7 @@ impl ContainerNoOpReason {
             Self::NothingToTitle => "nothing_to_title",
             Self::InvalidFavicon => "invalid_favicon",
             Self::NothingToFavicon => "nothing_to_favicon",
+            Self::IdSpaceExhausted => "id_space_exhausted",
         }
     }
 }
@@ -164,8 +167,15 @@ impl TabContainer {
     }
 
     fn new_tab(&mut self, initial: Option<String>) -> ContainerOutcome {
+        let Some(next_id) = self.next_id.checked_add(1) else {
+            return self.finish(
+                TabEffect::None,
+                None,
+                Some(ContainerNoOpReason::IdSpaceExhausted),
+            );
+        };
         let id = self.next_id;
-        self.next_id += 1;
+        self.next_id = next_id;
         self.slots.push(Slot {
             id,
             machine: TabMachine::new(),
@@ -218,6 +228,11 @@ impl TabContainer {
     }
 
     fn route(&mut self, id: u64, tab_event: TabEvent) -> ContainerOutcome {
+        match tab_event {
+            TabEvent::SetTitle(title) => return self.set_title(id, title),
+            TabEvent::SetFavicon(favicon) => return self.set_favicon(id, favicon),
+            _ => {}
+        }
         let Some(index) = self.slot_index(id) else {
             return self.finish(TabEffect::None, None, Some(ContainerNoOpReason::UnknownTab));
         };
@@ -539,6 +554,9 @@ impl TabContainer {
         }
         let tab_count: usize = header[1].parse().map_err(|_| SessionParseError)?;
         let next_id: u64 = header[2].parse().map_err(|_| SessionParseError)?;
+        if next_id == 0 {
+            return Err(SessionParseError);
+        }
         let active: Option<u64> = match header[3] {
             "-" => None,
             value => Some(value.parse().map_err(|_| SessionParseError)?),
@@ -558,7 +576,7 @@ impl TabContainer {
                 return Err(SessionParseError);
             }
             let id: u64 = fields[1].parse().map_err(|_| SessionParseError)?;
-            if slots.iter().any(|slot: &Slot| slot.id == id) || id >= next_id {
+            if id == 0 || slots.iter().any(|slot: &Slot| slot.id == id) || id >= next_id {
                 return Err(SessionParseError);
             }
             // v1: `tab <id> <title> <cursor> <pending> <entries…>`;

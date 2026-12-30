@@ -295,3 +295,33 @@ fn workspace_parser_rejects_overflowing_embedded_tab_count() {
         assert_eq!(error.as_str(), "malformed_workspace", "{label}");
     }
 }
+
+#[test]
+fn workspace_parser_rejects_zero_ids() {
+    for (label, text) in [
+        (
+            "zero next_id",
+            "browser-core-workspace\t1\nheader\t0\t0\t-\n",
+        ),
+        (
+            "zero window id",
+            "browser-core-workspace\t1\nheader\t1\t2\t0\nwindow\t0\nbrowser-core-session\t2\nheader\t0\t1\t-\n",
+        ),
+    ] {
+        let error = Workspace::from_workspace_text(text).expect_err(label);
+        assert_eq!(error.as_str(), "malformed_workspace", "{label}");
+    }
+}
+
+#[test]
+fn new_window_returns_id_space_exhausted_when_counter_is_at_u64_max() {
+    use browser_core::{TabEffect, WorkspaceNoOpReason};
+
+    let text = format!("browser-core-workspace\t1\nheader\t0\t{}\t-\n", u64::MAX);
+    let mut workspace = Workspace::from_workspace_text(&text).expect("max counter parses");
+    let before = workspace.state();
+    let outcome = workspace.handle(WorkspaceEvent::NewWindow);
+    assert_eq!(outcome.noop, Some(WorkspaceNoOpReason::IdSpaceExhausted));
+    assert_eq!(outcome.effect, TabEffect::None);
+    assert_eq!(outcome.view, before);
+}
