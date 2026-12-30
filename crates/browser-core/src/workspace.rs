@@ -333,12 +333,12 @@ impl Workspace {
                 out.push_str(phase);
                 if let Some(url) = &tab.state.current_url {
                     out.push_str(" url=");
-                    out.push_str(url);
+                    out.push_str(&escape_observation_url(url));
                 }
                 if tab.state.phase == TabPhase::Loading {
                     if let Some(pending) = &tab.state.pending_url {
                         out.push_str(" pending=");
-                        out.push_str(pending);
+                        out.push_str(&escape_observation_url(pending));
                     }
                 }
                 if let Some(title) = &tab.title {
@@ -355,6 +355,9 @@ impl Workspace {
                     out.push('-');
                 } else {
                     out.push_str(&actions.join(","));
+                }
+                if tab.is_active {
+                    out.push_str(" [active]");
                 }
                 out.push('\n');
             }
@@ -489,16 +492,18 @@ impl Workspace {
 }
 
 /// The phase-derived list of actions an agent may take on a tab next, in
-/// fixed order (ADR-019).
+/// fixed order (ADR-019, amended by ADR-024).
 fn tab_actions(tab: &super::container::TabSummary) -> Vec<&'static str> {
     let mut actions = Vec::new();
-    if tab.state.can_back {
-        actions.push("back");
-    }
-    if tab.state.can_forward {
-        actions.push("forward");
-    }
+    // `Back` and `Forward` are rejected as `UnexpectedEvent` while `Loading`
+    // (`TabMachine::step_history`), so only advertise them in `Active`.
     if tab.state.phase == TabPhase::Active {
+        if tab.state.can_back {
+            actions.push("back");
+        }
+        if tab.state.can_forward {
+            actions.push("forward");
+        }
         actions.push("reload");
     }
     actions.push("navigate");
@@ -514,7 +519,46 @@ fn tab_actions(tab: &super::container::TabSummary) -> Vec<&'static str> {
     actions
 }
 
-/// Titles and favicons render double-quoted with `"` and `\` escaped.
+/// Escapes a single control or whitespace character for single-line
+/// observation framing (ADR-024).
+fn push_escaped_control(out: &mut String, character: char) {
+    use std::fmt::Write as _;
+    match character {
+        '\n' => out.push_str("\\n"),
+        '\r' => out.push_str("\\r"),
+        '\t' => out.push_str("\\t"),
+        other => {
+            let _ = write!(out, "\\u{{{:02x}}}", other as u32);
+        }
+    }
+}
+
+/// URLs are emitted verbatim when printable and whitespace-free; control
+/// characters and whitespace are escaped so untrusted targets cannot inject
+/// lines or split tokens in `observe_text()` (ADR-024).
+fn escape_observation_url(value: &str) -> String {
+    if !value
+        .chars()
+        .any(|c| c.is_control() || c.is_whitespace() || c == '\\')
+    {
+        return value.to_owned();
+    }
+    let mut out = String::with_capacity(value.len());
+    for character in value.chars() {
+        if character == '\\' {
+            out.push_str("\\\\");
+        } else if character.is_control() || character.is_whitespace() {
+            push_escaped_control(&mut out, character);
+        } else {
+            out.push(character);
+        }
+    }
+    out
+}
+
+/// Titles and favicons render double-quoted with `"`, `\`, and control
+/// characters escaped so observation output stays strictly single-line
+/// (ADR-019, amended by ADR-024).
 fn quote_observation_value(value: &str) -> String {
     let mut out = String::with_capacity(value.len() + 2);
     out.push('"');
@@ -522,6 +566,7 @@ fn quote_observation_value(value: &str) -> String {
         match character {
             '"' => out.push_str("\\\""),
             '\\' => out.push_str("\\\\"),
+            c if c.is_control() => push_escaped_control(&mut out, c),
             other => out.push(other),
         }
     }

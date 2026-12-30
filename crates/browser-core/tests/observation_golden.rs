@@ -53,9 +53,9 @@ fn observation_text_pins_the_contract() {
     let expected = [
         "workspace windows=2 active=1",
         "window 1 [active]",
-        "  tab 1 active url=https://a.test/ title=\"Example Domain\" favicon=\"https://a.test/icon.ico\" actions=reload,navigate,set_title,set_favicon",
+        "  tab 1 active url=https://a.test/ title=\"Example Domain\" favicon=\"https://a.test/icon.ico\" actions=reload,navigate,set_title,set_favicon [active]",
         "window 2",
-        "  tab 1 loading url=https://b.test/ pending=https://c.test/ actions=navigate,commit,fail,stop,set_title,set_favicon",
+        "  tab 1 loading url=https://b.test/ pending=https://c.test/ actions=navigate,commit,fail,stop,set_title,set_favicon [active]",
     ]
     .join("\n")
         + "\n";
@@ -108,7 +108,7 @@ fn observation_text_reflects_boundaries_and_quoting() {
         "workspace windows=1 active=1",
         "window 1 [active]",
         "  tab 1 active url=https://a.test/ title=\"he said \\\"hi\\\" \\\\ ok\" actions=reload,navigate,set_title,set_favicon",
-        "  tab 2 active url=https://b.test/ actions=forward,reload,navigate,set_title,set_favicon",
+        "  tab 2 active url=https://b.test/ actions=forward,reload,navigate,set_title,set_favicon [active]",
     ]
     .join("\n")
         + "\n";
@@ -131,9 +131,88 @@ fn observation_text_covers_degenerate_states() {
     let expected = [
         "workspace windows=1 active=1",
         "window 1 [active]",
-        "  tab 1 empty actions=navigate",
+        "  tab 1 empty actions=navigate [active]",
     ]
     .join("\n")
         + "\n";
     assert_eq!(workspace.observe_text(), expected);
+}
+
+#[test]
+fn observation_text_omits_back_and_forward_while_loading_with_history() {
+    let mut workspace = Workspace::new();
+    workspace.handle(WorkspaceEvent::NewWindow);
+    workspace.handle(WorkspaceEvent::Container(
+        1,
+        ContainerEvent::NewTab(Some("https://a.test/".into())),
+    ));
+    workspace.handle(WorkspaceEvent::Container(
+        1,
+        ContainerEvent::Tab(1, TabEvent::Commit),
+    ));
+    workspace.handle(WorkspaceEvent::Container(
+        1,
+        ContainerEvent::Tab(1, TabEvent::Navigate("https://b.test/".into())),
+    ));
+    workspace.handle(WorkspaceEvent::Container(
+        1,
+        ContainerEvent::Tab(1, TabEvent::Commit),
+    ));
+    workspace.handle(WorkspaceEvent::Container(
+        1,
+        ContainerEvent::Tab(1, TabEvent::Navigate("https://c.test/".into())),
+    ));
+    workspace.handle(WorkspaceEvent::Container(
+        1,
+        ContainerEvent::Tab(1, TabEvent::Commit),
+    ));
+    // Step back to b.test so both can_back and can_forward are true, then start loading d.test.
+    workspace.handle(WorkspaceEvent::Container(
+        1,
+        ContainerEvent::Tab(1, TabEvent::Back),
+    ));
+    workspace.handle(WorkspaceEvent::Container(
+        1,
+        ContainerEvent::Tab(1, TabEvent::Navigate("https://d.test/".into())),
+    ));
+
+    let view = workspace.state();
+    let tab = &view.windows[0].container.tabs[0];
+    assert!(tab.state.can_back && tab.state.can_forward);
+
+    let text = workspace.observe_text();
+    let expected = [
+        "workspace windows=1 active=1",
+        "window 1 [active]",
+        "  tab 1 loading url=https://b.test/ pending=https://d.test/ actions=navigate,commit,fail,stop,set_title,set_favicon [active]",
+    ]
+    .join("\n")
+        + "\n";
+    assert_eq!(text, expected);
+}
+
+#[test]
+fn observation_text_escapes_control_characters_in_urls_titles_and_favicons() {
+    let hostile_session = [
+        "browser-core-workspace\t1",
+        "header\t1\t2\t1",
+        "window\t1",
+        "browser-core-session\t2",
+        "header\t1\t2\t1",
+        "tab\t1\t0\t-\thttps://a.test/\\nwindow 9~line1\\nline2\\r\\t\\x~fav\\n\x1b[31m.ico",
+    ]
+    .join("\n")
+        + "\n";
+    // Use valid session escapes (\\n, \\r, \\t) plus raw C0 byte (\x1b) in restored text.
+    let valid_hostile = hostile_session.replace("\\x", "\x00");
+    let workspace = Workspace::from_workspace_text(&valid_hostile).expect("session parses");
+    let text = workspace.observe_text();
+
+    // Must remain strictly 3 lines: header + 1 window + 1 tab (no line injection).
+    let lines: Vec<&str> = text.lines().collect();
+    assert_eq!(lines.len(), 3, "unexpected lines in observe_text:\n{text}");
+    assert_eq!(
+        lines[2],
+        "  tab 1 active url=https://a.test/\\nwindow\\u{20}9 title=\"line1\\nline2\\r\\t\\u{00}\" favicon=\"fav\\n\\u{1b}[31m.ico\" actions=reload,navigate,set_title,set_favicon [active]"
+    );
 }
