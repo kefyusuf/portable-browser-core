@@ -52,15 +52,15 @@ impl RejectionReason {
 /// ```
 #[must_use]
 pub fn resolve_navigation(raw: &str) -> NavigationDecision {
+    // Reject any ASCII control byte (C0 or DEL), whether outer or embedded,
+    // before trimming or URL parsing (ADR-004, amended by ADR-027).
+    if raw.bytes().any(|byte| byte.is_ascii_control()) {
+        return NavigationDecision::Rejection(RejectionReason::InvalidUrl);
+    }
+
     let input = raw.trim();
     if input.is_empty() {
         return NavigationDecision::Rejection(RejectionReason::EmptyInput);
-    }
-
-    // URL parsers may silently strip embedded ASCII controls (e.g. newlines).
-    // Reject them before URL classification or normalization.
-    if input.bytes().any(|byte| byte.is_ascii_control()) {
-        return NavigationDecision::Rejection(RejectionReason::InvalidUrl);
     }
 
     if let Some((scheme, _)) = input.split_once("://") {
@@ -82,7 +82,10 @@ pub fn resolve_navigation(raw: &str) -> NavigationDecision {
     if looks_like_bare_host(input) {
         let authority = input.split(['/', '?', '#']).next().unwrap_or(input);
         let host = authority.split(':').next().unwrap_or(authority);
-        let scheme = if host.eq_ignore_ascii_case("localhost") || is_ipv4_quad(host) {
+        let scheme = if is_bare_ipv6_authority(authority)
+            || host.eq_ignore_ascii_case("localhost")
+            || is_ipv4_quad(host)
+        {
             "http"
         } else {
             "https"
@@ -115,10 +118,55 @@ fn starts_with_scheme(input: &str, scheme: &str) -> bool {
     })
 }
 
+fn is_prohibited_known_scheme(scheme: &str) -> bool {
+    const KNOWN: [&str; 13] = [
+        "javascript",
+        "vbscript",
+        "data",
+        "file",
+        "blob",
+        "about",
+        "mailto",
+        "ftp",
+        "ws",
+        "wss",
+        "chrome",
+        "edge",
+        "view-source",
+    ];
+    KNOWN.iter().any(|known| scheme.eq_ignore_ascii_case(known))
+}
+
 fn has_scheme_prefix(input: &str) -> bool {
-    input
-        .split_once(':')
-        .is_some_and(|(prefix, _)| is_scheme_name(prefix))
+    input.split_once(':').is_some_and(|(prefix, rest)| {
+        if !is_scheme_name(prefix) {
+            return false;
+        }
+        // ADR-027: prose queries like `error: connection refused` have
+        // whitespace immediately after `:`; allow them as searches unless the
+        // prefix is a known prohibited URI scheme (e.g. `javascript: alert(1)`).
+        if rest.bytes().next().is_some_and(|b| b.is_ascii_whitespace()) {
+            return is_prohibited_known_scheme(prefix);
+        }
+        true
+    })
+}
+
+fn is_bare_ipv6_authority(authority: &str) -> bool {
+    let Some(rest) = authority.strip_prefix('[') else {
+        return false;
+    };
+    let Some((addr, after)) = rest.split_once(']') else {
+        return false;
+    };
+    if !addr.contains(':')
+        || !addr
+            .bytes()
+            .all(|b| b.is_ascii_hexdigit() || matches!(b, b':' | b'.'))
+    {
+        return false;
+    }
+    after.is_empty() || after.starts_with(':')
 }
 
 fn is_scheme_name(prefix: &str) -> bool {
@@ -136,6 +184,9 @@ fn looks_like_bare_host(input: &str) -> bool {
     // Guard the authority, not the path/query/fragment, against userinfo.
     if authority.contains('@') {
         return false;
+    }
+    if is_bare_ipv6_authority(authority) {
+        return true;
     }
     let host = authority.split(':').next().unwrap_or(authority);
 

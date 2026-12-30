@@ -22,7 +22,7 @@ fn navigation_golden_matrix() {
         checked += 1;
     }
 
-    assert_eq!(checked, 30, "M1 fixture count drift");
+    assert_eq!(checked, 37, "M1+ADR-027 fixture count drift");
 }
 
 #[test]
@@ -218,5 +218,80 @@ fn unsupported_ftp_is_not_a_search() {
     assert_eq!(
         resolve_navigation("ftp://example.com"),
         NavigationDecision::Rejection(RejectionReason::UnsupportedScheme)
+    );
+}
+
+#[test]
+fn bare_ipv6_literals_infer_http_and_reject_invalid_ports() {
+    assert_eq!(
+        resolve_navigation("[::1]"),
+        NavigationDecision::Url("http://[::1]/".to_owned())
+    );
+    assert_eq!(
+        resolve_navigation("[::1]:8080/health?ok=1#top"),
+        NavigationDecision::Url("http://[::1]:8080/health?ok=1#top".to_owned())
+    );
+    assert_eq!(
+        resolve_navigation("[::1]:99999"),
+        NavigationDecision::Rejection(RejectionReason::InvalidUrl)
+    );
+    assert_eq!(
+        resolve_navigation("user@[::1]"),
+        NavigationDecision::Search("user@[::1]".to_owned())
+    );
+}
+
+#[test]
+fn multi_word_prose_colons_search_while_dangerous_and_compact_schemes_reject() {
+    assert_eq!(
+        resolve_navigation("error: connection refused"),
+        NavigationDecision::Search("error: connection refused".to_owned())
+    );
+    assert_eq!(
+        resolve_navigation("note: check docs"),
+        NavigationDecision::Search("note: check docs".to_owned())
+    );
+    for rejected in [
+        "rust:tips",
+        "javascript: alert(1)",
+        "JAVASCRIPT: alert(1)",
+        "data:text/plain,hello world",
+        "file: /etc/passwd",
+        "about: blank",
+    ] {
+        assert_eq!(
+            resolve_navigation(rejected),
+            NavigationDecision::Rejection(RejectionReason::UnsupportedScheme),
+            "expected UnsupportedScheme for {rejected:?}"
+        );
+    }
+}
+
+#[test]
+fn outer_ascii_control_bytes_fail_closed_like_embedded_ones() {
+    for input in [
+        "https://example.com\n",
+        "\nhttps://example.com",
+        "\thttps://example.com",
+        "hello\r",
+        "\n",
+    ] {
+        assert_eq!(
+            resolve_navigation(input),
+            NavigationDecision::Rejection(RejectionReason::InvalidUrl),
+            "outer ASCII control byte must fail closed for {input:?}"
+        );
+    }
+}
+
+#[test]
+fn bare_idn_remains_search_while_explicit_idn_normalizes_to_punycode() {
+    assert_eq!(
+        resolve_navigation("münchen.de"),
+        NavigationDecision::Search("münchen.de".to_owned())
+    );
+    assert_eq!(
+        resolve_navigation("https://münchen.de"),
+        NavigationDecision::Url("https://xn--mnchen-3ya.de/".to_owned())
     );
 }
