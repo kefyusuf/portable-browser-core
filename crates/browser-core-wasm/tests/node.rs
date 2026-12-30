@@ -220,14 +220,14 @@ fn observation_text_flows_through_the_bridge() {
     workspace.container_new_tab(1, Some("https://a.test/".into()));
     let text = workspace.observe_text();
     assert!(
-        text.contains("tab 1 loading pending=https://a.test/ actions=navigate,commit,fail,stop,set_title,set_favicon"),
-        "observation text carries the loading tab with its actions"
+        text.contains("tab 1 loading pending=https://a.test/ actions=navigate,commit,fail,stop,set_title,set_favicon [active]"),
+        "observation text carries the loading tab with its actions and active marker"
     );
     workspace.container_commit(1, 1);
     let text = workspace.observe_text();
     assert!(
         text.contains(
-            "tab 1 active url=https://a.test/ actions=reload,navigate,set_title,set_favicon"
+            "tab 1 active url=https://a.test/ actions=reload,navigate,set_title,set_favicon [active]"
         ),
         "observation text reflects the committed state"
     );
