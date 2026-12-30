@@ -67,6 +67,9 @@ jobs:
       - name: npm package smoke test (Node)
         if: matrix.os == 'ubuntu-latest'
         run: node crates/browser-core-wasm/tests/smoke.cjs
+      - name: Synthetic async-host conformance (Node)
+        if: matrix.os == 'ubuntu-latest'
+        run: node crates/browser-core-wasm/tests/host-conformance.cjs
       - name: Agent loop example (Node)
         if: matrix.os == 'ubuntu-latest'
         run: node examples/agent-loop.cjs
