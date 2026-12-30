@@ -1,0 +1,36 @@
+name: Supply Chain Audit
+
+on:
+  schedule:
+    # Weekly Monday 06:00 UTC check so newly published RustSec advisories or
+    # yanked crates are surfaced proactively before unrelated PRs hit them.
+    - cron: '0 6 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  cargo-deny:
+    name: Scheduled cargo-deny (workspace + fuzz)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install pinned toolchain
+        run: rustup toolchain install 1.98.1 --profile minimal
+      - name: Cache cargo state
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          cache-all-crates: true
+      - name: Install cargo-deny
+        run: cargo +1.98.1 install cargo-deny --version 0.22.3 --locked
+      - name: Check workspace
+        run: cargo +1.98.1 deny check
+      - name: Check fuzz crate
+        run: cargo +1.98.1 deny --manifest-path fuzz/Cargo.toml check

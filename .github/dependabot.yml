@@ -5,7 +5,27 @@ updates:
     schedule:
       interval: weekly
     groups:
+      # ADR-020: wasm-bindgen, js-sys, wasm-bindgen-test, and CI's
+      # wasm-bindgen-cli move in lockstep; isolate them so updates to `url` or
+      # other crates are not blocked by a lockstep CLI bump in core-ci.yml.
+      wasm-bindgen-trio:
+        patterns:
+          - "wasm-bindgen*"
+          - "js-sys"
       cargo-deps:
+        patterns:
+          - "*"
+        exclude-patterns:
+          - "wasm-bindgen*"
+          - "js-sys"
+    labels:
+      - dependencies
+  - package-ecosystem: cargo
+    directory: /fuzz
+    schedule:
+      interval: weekly
+    groups:
+      fuzz-deps:
         patterns:
           - "*"
     labels:

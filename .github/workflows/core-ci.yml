@@ -36,6 +36,11 @@ jobs:
         run: cargo +1.98.1 test --workspace --locked
       - name: Clippy
         run: cargo +1.98.1 clippy --workspace --all-targets --locked -- -D warnings
+      - name: Rustdoc
+        if: matrix.os == 'ubuntu-latest'
+        env:
+          RUSTDOCFLAGS: -D warnings
+        run: cargo +1.98.1 doc --workspace --no-deps --locked
       - name: WASM target compile
         if: matrix.os == 'ubuntu-latest'
         run: |
@@ -88,9 +93,11 @@ jobs:
         with:
           cache-all-crates: true
       - name: Install cargo-deny
-        run: cargo +1.98.1 install cargo-deny --locked
-      - name: Check
+        run: cargo +1.98.1 install cargo-deny --version 0.22.3 --locked
+      - name: Check workspace
         run: cargo +1.98.1 deny check
+      - name: Check fuzz crate
+        run: cargo +1.98.1 deny --manifest-path fuzz/Cargo.toml check
 
   cargo-fuzz:
     name: Cargo fuzz (bounded campaign)
@@ -106,7 +113,7 @@ jobs:
         with:
           cache-all-crates: true
       - name: Install cargo-fuzz
-        run: cargo +nightly-2026-11-10 install cargo-fuzz --locked
+        run: cargo +nightly-2026-11-10 install cargo-fuzz --version 0.13.2 --locked
       - name: Build fuzz targets
         run: cargo +nightly-2026-11-10 fuzz build
       - name: Campaign — resolve_navigation (60s)
