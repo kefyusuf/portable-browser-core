@@ -15,6 +15,45 @@ use browser_core::{
 use js_sys::{Array, Error, Object, Reflect};
 use wasm_bindgen::prelude::*;
 
+#[wasm_bindgen(typescript_custom_section)]
+const TS_TYPES: &str = r#"
+export type TabPhase = "empty" | "loading" | "active";
+
+export type TabEffect =
+  | { type: "none" }
+  | { type: "start_load"; url: string };
+
+export interface TabSummary {
+  id: number;
+  isActive: boolean;
+  title: string | null;
+  favicon: string | null;
+  phase: TabPhase;
+  currentUrl: string | null;
+  pendingUrl: string | null;
+  canBack: boolean;
+  canForward: boolean;
+}
+
+export interface ContainerSnapshot {
+  activeTabId: number | null;
+  tabs: TabSummary[];
+}
+
+export interface WindowSummary {
+  id: number;
+  isActive: boolean;
+  container: ContainerSnapshot;
+}
+
+export interface WorkspaceSnapshot {
+  activeWindowId: number | null;
+  windows: WindowSummary[];
+  effect: TabEffect;
+  noop: string | null;
+}
+"#;
+
 fn js_error(code: &str) -> JsValue {
     Error::new(code).into()
 }
@@ -194,39 +233,48 @@ impl WorkspaceBinding {
     }
 
     /// The full workspace snapshot without mutating anything.
+    #[wasm_bindgen(unchecked_return_type = "WorkspaceSnapshot")]
     pub fn snapshot(&self) -> JsValue {
         let view = self.workspace.state();
         workspace_snapshot(&view, &TabEffect::None, None)
     }
 
+    #[wasm_bindgen(unchecked_return_type = "WorkspaceSnapshot")]
     pub fn new_window(&mut self) -> JsValue {
         self.handle(WorkspaceEvent::NewWindow)
     }
 
+    #[wasm_bindgen(unchecked_return_type = "WorkspaceSnapshot")]
     pub fn close_window(&mut self, window: u32) -> JsValue {
         self.handle(WorkspaceEvent::CloseWindow(u64::from(window)))
     }
 
+    #[wasm_bindgen(unchecked_return_type = "WorkspaceSnapshot")]
     pub fn activate_window(&mut self, window: u32) -> JsValue {
         self.handle(WorkspaceEvent::ActivateWindow(u64::from(window)))
     }
 
+    #[wasm_bindgen(unchecked_return_type = "WorkspaceSnapshot")]
     pub fn move_window(&mut self, window: u32, to_index: usize) -> JsValue {
         self.handle(WorkspaceEvent::MoveWindow(u64::from(window), to_index))
     }
 
+    #[wasm_bindgen(unchecked_return_type = "WorkspaceSnapshot")]
     pub fn container_new_tab(&mut self, window: u32, initial: Option<String>) -> JsValue {
         self.route(u64::from(window), ContainerEvent::NewTab(initial))
     }
 
+    #[wasm_bindgen(unchecked_return_type = "WorkspaceSnapshot")]
     pub fn container_close_tab(&mut self, window: u32, tab: u32) -> JsValue {
         self.route(u64::from(window), ContainerEvent::CloseTab(u64::from(tab)))
     }
 
+    #[wasm_bindgen(unchecked_return_type = "WorkspaceSnapshot")]
     pub fn container_activate_tab(&mut self, window: u32, tab: u32) -> JsValue {
         self.route(u64::from(window), ContainerEvent::Activate(u64::from(tab)))
     }
 
+    #[wasm_bindgen(unchecked_return_type = "WorkspaceSnapshot")]
     pub fn container_navigate(&mut self, window: u32, tab: u32, url: &str) -> JsValue {
         self.route(
             u64::from(window),
@@ -234,6 +282,7 @@ impl WorkspaceBinding {
         )
     }
 
+    #[wasm_bindgen(unchecked_return_type = "WorkspaceSnapshot")]
     pub fn container_commit(&mut self, window: u32, tab: u32) -> JsValue {
         self.route(
             u64::from(window),
@@ -241,6 +290,7 @@ impl WorkspaceBinding {
         )
     }
 
+    #[wasm_bindgen(unchecked_return_type = "WorkspaceSnapshot")]
     pub fn container_fail(&mut self, window: u32, tab: u32) -> JsValue {
         self.route(
             u64::from(window),
@@ -248,6 +298,7 @@ impl WorkspaceBinding {
         )
     }
 
+    #[wasm_bindgen(unchecked_return_type = "WorkspaceSnapshot")]
     pub fn container_stop(&mut self, window: u32, tab: u32) -> JsValue {
         self.route(
             u64::from(window),
@@ -255,6 +306,7 @@ impl WorkspaceBinding {
         )
     }
 
+    #[wasm_bindgen(unchecked_return_type = "WorkspaceSnapshot")]
     pub fn container_back(&mut self, window: u32, tab: u32) -> JsValue {
         self.route(
             u64::from(window),
@@ -262,6 +314,7 @@ impl WorkspaceBinding {
         )
     }
 
+    #[wasm_bindgen(unchecked_return_type = "WorkspaceSnapshot")]
     pub fn container_forward(&mut self, window: u32, tab: u32) -> JsValue {
         self.route(
             u64::from(window),
@@ -269,6 +322,7 @@ impl WorkspaceBinding {
         )
     }
 
+    #[wasm_bindgen(unchecked_return_type = "WorkspaceSnapshot")]
     pub fn container_reload(&mut self, window: u32, tab: u32) -> JsValue {
         self.route(
             u64::from(window),
@@ -276,6 +330,7 @@ impl WorkspaceBinding {
         )
     }
 
+    #[wasm_bindgen(unchecked_return_type = "WorkspaceSnapshot")]
     pub fn container_move_tab(&mut self, window: u32, tab: u32, to_index: usize) -> JsValue {
         self.route(
             u64::from(window),
@@ -283,6 +338,7 @@ impl WorkspaceBinding {
         )
     }
 
+    #[wasm_bindgen(unchecked_return_type = "WorkspaceSnapshot")]
     pub fn container_set_title(&mut self, window: u32, tab: u32, title: Option<String>) -> JsValue {
         self.route(
             u64::from(window),
@@ -290,6 +346,7 @@ impl WorkspaceBinding {
         )
     }
 
+    #[wasm_bindgen(unchecked_return_type = "WorkspaceSnapshot")]
     pub fn container_set_favicon(
         &mut self,
         window: u32,
@@ -319,6 +376,7 @@ impl WorkspaceBinding {
     /// `"malformed_session"`, or `"id_out_of_range"` (when any tab id or
     /// counter exceeds the `u32` JS bridge bound) without mutating state
     /// (ADR-025).
+    #[wasm_bindgen(unchecked_return_type = "WorkspaceSnapshot")]
     pub fn container_set_session_text(
         &mut self,
         window: u32,
@@ -362,6 +420,7 @@ impl WorkspaceBinding {
     /// Throws a JS `Error` with message `"malformed_workspace"` or
     /// `"id_out_of_range"` (when any window/tab id or counter exceeds the
     /// `u32` JS bridge bound) without mutating state (ADR-025).
+    #[wasm_bindgen(unchecked_return_type = "WorkspaceSnapshot")]
     pub fn workspace_set_session_text(&mut self, text: &str) -> Result<JsValue, JsValue> {
         let workspace =
             Workspace::from_workspace_text(text).map_err(|error| js_error(error.as_str()))?;
