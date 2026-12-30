@@ -1,6 +1,6 @@
 # ADR-020 — Dependency pinning policy
 
-**Status:** Proposed (PR #20, 2026-11-16). See the M20 milestone for the evidence index.
+**Status:** Accepted and merged 2026-11-16 (PR #20, accepted head `8ef1b89`, CI run 43922412304). See the M20 milestone for the evidence index.
 
 ## Context
 

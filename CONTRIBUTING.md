@@ -27,7 +27,7 @@ are never committed — `crates/browser-core-wasm/pkg/` is assembled in CI.
    milestone document is out of process.
 2. **ADR before semantics.** If a change alters accepted semantics, propose
    an ADR under `docs/decisions/` first (numbering continues from
-   ADR-020). Documentation- or packaging-hygiene-only changes record
+   ADR-028). Documentation- or packaging-hygiene-only changes record
    "no ADR — no semantics" in the changelog entry instead.
 3. **Branch and PR.** Branches are named `feat/m<N>-<slug>`; commits use
    conventional style with the milestone scope (`feat(m19): …`,

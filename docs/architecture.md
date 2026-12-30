@@ -58,20 +58,26 @@ Outcomes carry at most one effect request: `TabEffect::StartLoad(url)` — a
 request the host executes under its own network policy. A returned URL is
 never an authorization (ADR-004).
 
-## JS bridge (M8, M10, M13, M14)
+## JS bridge (M8, M10, M13, M14, ADR-025)
 
 `crates/browser-core-wasm` exposes the same semantics over wasm-bindgen with
 the Rust names verbatim (`resolve_navigation`, `WorkspaceBinding`,
-`new_window`, `container_navigate`, …). Invalid events return `{ noop }`
-results and never throw. Sessions (container and workspace formats) pass
-through verbatim. The npm package assembles three glue flavors (`nodejs`,
-`bundler`, `web`) behind an `exports` map (ADR-016/017).
+`new_window`, `move_window`, `container_navigate`, …). Event methods are
+total: invalid events return `{ noop }` results and never throw. Session
+boundary methods (`container_session_text`, `container_set_session_text`,
+`workspace_set_session_text`) throw JS `Error` instances with stable error
+code messages (`"unknown_window"`, `"malformed_session"`,
+`"malformed_workspace"`, `"id_out_of_range"`) and enforce `u32` ID bounds on
+import. The npm package assembles three release glue flavors (`nodejs`,
+`bundler`, `web`) with explicit ESM/CJS sub-manifests, typed TypeScript
+snapshot interfaces, and an `exports` map (ADR-016/017).
 
 ## Session formats
 
 - Container v2 (`browser-core-session\t2`): per-tab lines with
-  `url[~title[~favicon]]` entries; readers accept v1 (no titles). (ADR-009,
-  ADR-014, ADR-015.)
+  `url[~title[~favicon]]` entries; readers also accept legacy v1 (mapping a
+  v1 tab-level title onto the current entry per ADR-014; empty payloads read
+  as absent per ADR-022). (ADR-009, ADR-014, ADR-015.)
 - Workspace v1 (`browser-core-workspace\t1`): a header plus per-window
   embedded container blocks verbatim. (ADR-012.)
 
@@ -86,19 +92,26 @@ Local (Rust 1.98.1, pinned in `rust-toolchain.toml`):
 cargo fmt --all -- --check
 cargo test --workspace --locked
 cargo clippy --workspace --all-targets --locked -- -D warnings
+RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --locked
+cargo deny check
+cargo deny --manifest-path fuzz/Cargo.toml check
 rustup target add wasm32-unknown-unknown --toolchain 1.98.1
 cargo check --workspace --locked --target wasm32-unknown-unknown
 ```
 
 CI (`.github/workflows/core-ci.yml`) runs the same gates on Linux, macOS,
-and Windows; Ubuntu additionally builds the cdylib, runs the Node
-wasm-bindgen-test suite, assembles the npm package, verifies its structure,
-and runs the package smoke test. Golden fixtures pin exact bytes and views
+and Windows; Ubuntu additionally runs `rustdoc`, builds the release cdylib,
+runs the Node `wasm-bindgen-test` suite, assembles the npm package, verifies
+its structure and TypeScript declarations, runs `smoke.cjs`,
+`host-conformance.cjs`, and `examples/agent-loop.cjs`, runs `cargo-deny`
+(workspace + `fuzz/`), and runs bounded `cargo-fuzz` campaigns under a
+pinned nightly. A weekly scheduled workflow (`.github/workflows/supply-chain.yml`)
+audits dependencies proactively. Golden fixtures pin exact bytes and views
 per step; count drift guards protect every fixture file.
 
 ## Decision records
 
-ADR-004 through ADR-018 under `docs/decisions/` capture every accepted
-policy, each with its milestone evidence under `docs/milestones/`. New work
-starts docs-first: milestone document + ADR, maintainer acceptance, then
-implementation with golden fixtures and revision-bound CI evidence.
+ADR-004 through ADR-027 under `docs/decisions/` capture every accepted
+policy, each with its milestone or issue evidence. New work starts docs-first:
+milestone/issue + ADR when semantics change, maintainer acceptance, then
+implementation with golden/conformance tests and revision-bound CI evidence.
