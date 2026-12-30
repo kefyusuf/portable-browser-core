@@ -10,14 +10,31 @@ const path = require('node:path');
 const pkg = path.join(__dirname, '..', 'pkg');
 
 const targets = {
-  nodejs: ['browser_core_wasm.js', 'browser_core_wasm_bg.wasm', 'browser_core_wasm.d.ts'],
+  nodejs: [
+    'browser_core_wasm.js',
+    'browser_core_wasm_bg.wasm',
+    'browser_core_wasm.d.ts',
+    'package.json',
+  ],
   bundler: [
     'browser_core_wasm.js',
     'browser_core_wasm_bg.js',
     'browser_core_wasm_bg.wasm',
     'browser_core_wasm.d.ts',
+    'package.json',
   ],
-  web: ['browser_core_wasm.js', 'browser_core_wasm_bg.wasm', 'browser_core_wasm.d.ts'],
+  web: [
+    'browser_core_wasm.js',
+    'browser_core_wasm_bg.wasm',
+    'browser_core_wasm.d.ts',
+    'package.json',
+  ],
+};
+
+const expectedModuleTypes = {
+  nodejs: 'commonjs',
+  bundler: 'module',
+  web: 'module',
 };
 
 // The public surface every glue flavor must carry (Rust names verbatim).
@@ -62,6 +79,28 @@ for (const [target, files] of Object.entries(targets)) {
     assert.ok(
       glue.includes(name),
       `${target} glue does not expose ${name}`
+    );
+  }
+  const subManifest = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8'));
+  assert.strictEqual(
+    subManifest.type,
+    expectedModuleTypes[target],
+    `${target}/package.json must declare type=${expectedModuleTypes[target]}`
+  );
+  const dts = fs.readFileSync(path.join(dir, 'browser_core_wasm.d.ts'), 'utf8');
+  for (const tsSymbol of [
+    'export type TabPhase',
+    'export type TabEffect',
+    'export interface TabSummary',
+    'export interface ContainerSnapshot',
+    'export interface WindowSummary',
+    'export interface WorkspaceSnapshot',
+    'snapshot(): WorkspaceSnapshot;',
+    'move_window(window: number, to_index: number): WorkspaceSnapshot;',
+  ]) {
+    assert.ok(
+      dts.includes(tsSymbol),
+      `${target} .d.ts missing typed declaration: ${tsSymbol}`
     );
   }
 }

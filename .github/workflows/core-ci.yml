@@ -41,9 +41,9 @@ jobs:
         run: |
           rustup target add wasm32-unknown-unknown --toolchain 1.98.1
           cargo +1.98.1 check --workspace --locked --target wasm32-unknown-unknown
-      - name: WASM binding cdylib build
+      - name: WASM binding cdylib build (release)
         if: matrix.os == 'ubuntu-latest'
-        run: cargo +1.98.1 build -p browser-core-wasm --locked --target wasm32-unknown-unknown
+        run: cargo +1.98.1 build -p browser-core-wasm --release --locked --target wasm32-unknown-unknown
       - name: WASM binding tests (Node)
         if: matrix.os == 'ubuntu-latest'
         run: |
@@ -53,9 +53,12 @@ jobs:
         if: matrix.os == 'ubuntu-latest'
         run: |
           wasm-bindgen --version
-          wasm-bindgen --target nodejs --out-dir crates/browser-core-wasm/pkg/nodejs target/wasm32-unknown-unknown/debug/browser_core_wasm.wasm
-          wasm-bindgen --target bundler --out-dir crates/browser-core-wasm/pkg/bundler target/wasm32-unknown-unknown/debug/browser_core_wasm.wasm
-          wasm-bindgen --target web --out-dir crates/browser-core-wasm/pkg/web target/wasm32-unknown-unknown/debug/browser_core_wasm.wasm
+          wasm-bindgen --target nodejs --out-dir crates/browser-core-wasm/pkg/nodejs target/wasm32-unknown-unknown/release/browser_core_wasm.wasm
+          wasm-bindgen --target bundler --out-dir crates/browser-core-wasm/pkg/bundler target/wasm32-unknown-unknown/release/browser_core_wasm.wasm
+          wasm-bindgen --target web --out-dir crates/browser-core-wasm/pkg/web target/wasm32-unknown-unknown/release/browser_core_wasm.wasm
+          printf '{"type":"commonjs"}\n' > crates/browser-core-wasm/pkg/nodejs/package.json
+          printf '{"type":"module"}\n' > crates/browser-core-wasm/pkg/bundler/package.json
+          printf '{"type":"module"}\n' > crates/browser-core-wasm/pkg/web/package.json
           cp crates/browser-core-wasm/npm/package.json crates/browser-core-wasm/pkg/package.json
           ls -R crates/browser-core-wasm/pkg
       - name: Verify multi-target package structure

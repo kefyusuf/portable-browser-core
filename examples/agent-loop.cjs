@@ -8,7 +8,7 @@
 // act. Deterministic: no network, no randomness, no LLM calls. The
 // "decisions" are scripted so the loop is reproducible in CI.
 const assert = require('node:assert');
-const { resolve_navigation, WorkspaceBinding } = require('../crates/browser-core-wasm/pkg/nodejs/browser_core_wasm.js');
+const { resolve_navigation, WorkspaceBinding } = require('../crates/browser-core-wasm/pkg');
 
 const log = (...parts) => console.log(...parts);
 
