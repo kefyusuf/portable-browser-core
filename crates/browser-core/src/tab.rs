@@ -219,6 +219,8 @@ impl TabMachine {
             if cursor >= snapshot.entries.len() {
                 return Err(SnapshotError);
             }
+        } else if !snapshot.entries.is_empty() {
+            return Err(SnapshotError);
         }
         if matches!(snapshot.pending, Some(PendingSnapshot::Reload)) && snapshot.cursor.is_none() {
             return Err(SnapshotError);

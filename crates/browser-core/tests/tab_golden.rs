@@ -191,3 +191,20 @@ fn forward_stack_survives_failed_navigation_from_middle() {
         TabEffect::StartLoad("https://b.test/".into())
     );
 }
+
+#[test]
+fn from_snapshot_rejects_entries_without_cursor() {
+    use browser_core::{EntrySnapshot, SnapshotError, TabSnapshot};
+
+    let err = TabMachine::from_snapshot(TabSnapshot {
+        entries: vec![EntrySnapshot {
+            url: "https://a.test/".into(),
+            title: None,
+            favicon: None,
+        }],
+        cursor: None,
+        pending: None,
+    })
+    .expect_err("non-empty entries with cursor: None must be rejected");
+    assert_eq!(err, SnapshotError);
+}

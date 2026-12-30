@@ -451,3 +451,73 @@ fn legacy_empty_title_payload_reads_as_absent() {
     let reparsed = TabContainer::from_session_text(&canonical).expect("canonical text re-parses");
     assert_eq!(reparsed.state(), view, "the round-trip is stable");
 }
+
+#[test]
+fn routed_tab_set_title_and_favicon_enforce_container_validation() {
+    let mut container = TabContainer::new();
+    container.handle(ContainerEvent::NewTab(Some("https://a.test/".into())));
+    container.handle(ContainerEvent::Tab(1, TabEvent::Commit));
+
+    for hostile in ["", "bad\nline", "tab\there", "del\u{7f}"] {
+        let outcome = container.handle(ContainerEvent::Tab(
+            1,
+            TabEvent::SetTitle(Some(hostile.into())),
+        ));
+        assert_eq!(
+            outcome.noop,
+            Some(ContainerNoOpReason::InvalidTitle),
+            "routed SetTitle must reject {hostile:?}"
+        );
+        let outcome = container.handle(ContainerEvent::Tab(
+            1,
+            TabEvent::SetFavicon(Some(hostile.into())),
+        ));
+        assert_eq!(
+            outcome.noop,
+            Some(ContainerNoOpReason::InvalidFavicon),
+            "routed SetFavicon must reject {hostile:?}"
+        );
+    }
+
+    // Entryless tab via routed event also surfaces container-level NothingToTitle/Favicon.
+    container.handle(ContainerEvent::NewTab(None));
+    let outcome = container.handle(ContainerEvent::Tab(
+        2,
+        TabEvent::SetTitle(Some("valid".into())),
+    ));
+    assert_eq!(outcome.noop, Some(ContainerNoOpReason::NothingToTitle));
+    let outcome = container.handle(ContainerEvent::Tab(
+        2,
+        TabEvent::SetFavicon(Some("https://a.test/fav.ico".into())),
+    ));
+    assert_eq!(outcome.noop, Some(ContainerNoOpReason::NothingToFavicon));
+}
+
+#[test]
+fn parser_rejects_zero_ids_and_entries_without_cursor() {
+    for (label, text) in [
+        ("zero next_id", "browser-core-session\t2\nheader\t0\t0\t-\n"),
+        (
+            "zero tab id",
+            "browser-core-session\t2\nheader\t1\t2\t0\ntab\t0\t-\t-\n",
+        ),
+        (
+            "entries without cursor",
+            "browser-core-session\t2\nheader\t1\t2\t1\ntab\t1\t-\t-\thttps://a.test/\n",
+        ),
+    ] {
+        let err = TabContainer::from_session_text(text).expect_err(label);
+        assert_eq!(err.as_str(), "malformed_session", "{label}");
+    }
+}
+
+#[test]
+fn new_tab_returns_id_space_exhausted_when_counter_is_at_u64_max() {
+    let text = format!("browser-core-session\t2\nheader\t0\t{}\t-\n", u64::MAX);
+    let mut container = TabContainer::from_session_text(&text).expect("max counter parses");
+    let before = container.state();
+    let outcome = container.handle(ContainerEvent::NewTab(Some("https://a.test/".into())));
+    assert_eq!(outcome.noop, Some(ContainerNoOpReason::IdSpaceExhausted));
+    assert_eq!(outcome.effect, TabEffect::None);
+    assert_eq!(outcome.view, before);
+}

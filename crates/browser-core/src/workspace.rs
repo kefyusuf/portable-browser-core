@@ -33,6 +33,8 @@ pub enum WorkspaceNoOpReason {
     UnknownWindow,
     /// The requested workspace position does not exist; the core never clamps.
     IndexOutOfRange,
+    /// The sequential window id counter cannot advance without overflowing `u64` (ADR-023).
+    IdSpaceExhausted,
 }
 
 impl WorkspaceNoOpReason {
@@ -40,6 +42,7 @@ impl WorkspaceNoOpReason {
         match self {
             Self::UnknownWindow => "unknown_window",
             Self::IndexOutOfRange => "index_out_of_range",
+            Self::IdSpaceExhausted => "id_space_exhausted",
         }
     }
 }
@@ -149,8 +152,15 @@ impl Workspace {
     }
 
     fn new_window(&mut self) -> WorkspaceOutcome {
+        let Some(next_id) = self.next_id.checked_add(1) else {
+            return self.finish(
+                TabEffect::None,
+                None,
+                Some(WorkspaceNoOpReason::IdSpaceExhausted),
+            );
+        };
         let id = self.next_id;
-        self.next_id += 1;
+        self.next_id = next_id;
         self.windows.push(WindowSlot {
             id,
             container: TabContainer::new(),
@@ -398,6 +408,9 @@ impl Workspace {
         }
         let window_count: usize = header[1].parse().map_err(|_| WorkspaceParseError)?;
         let next_id: u64 = header[2].parse().map_err(|_| WorkspaceParseError)?;
+        if next_id == 0 {
+            return Err(WorkspaceParseError);
+        }
         let active: Option<u64> = match header[3] {
             "-" => None,
             value => Some(value.parse().map_err(|_| WorkspaceParseError)?),
@@ -415,7 +428,7 @@ impl Workspace {
                 return Err(WorkspaceParseError);
             }
             let id: u64 = fields[1].parse().map_err(|_| WorkspaceParseError)?;
-            if windows.iter().any(|slot: &WindowSlot| slot.id == id) || id >= next_id {
+            if id == 0 || windows.iter().any(|slot: &WindowSlot| slot.id == id) || id >= next_id {
                 return Err(WorkspaceParseError);
             }
 
