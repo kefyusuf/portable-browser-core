@@ -29,3 +29,10 @@ javascript:alert(1)	reject	unsupported_scheme
 data:text/plain,hello	reject	unsupported_scheme
 mailto:user@example.com	reject	unsupported_scheme
 com.example.app://open	reject	unsupported_scheme
+[::1]	url	http://[::1]/
+[::1]:8080/health	url	http://[::1]:8080/health
+[2001:db8::1]	url	http://[2001:db8::1]/
+error: connection refused	search	error: connection refused
+javascript: alert(1)	reject	unsupported_scheme
+münchen.de	search	münchen.de
+https://münchen.de	url	https://xn--mnchen-3ya.de/
