@@ -54,6 +54,8 @@ const publicNames = [
   'container_move_tab',
   'container_set_title',
   'container_set_favicon',
+  'container_replace_url',
+  'container_history',
   'container_session_text',
   'workspace_session_text',
   'observe_text',
@@ -95,8 +97,12 @@ for (const [target, files] of Object.entries(targets)) {
     'export interface ContainerSnapshot',
     'export interface WindowSummary',
     'export interface WorkspaceSnapshot',
+    'export interface TabHistoryEntry',
+    'export interface TabHistory',
     'snapshot(): WorkspaceSnapshot;',
     'move_window(window: number, to_index: number): WorkspaceSnapshot;',
+    'container_replace_url(window: number, tab: number, url: string): WorkspaceSnapshot;',
+    'container_history(window: number, tab: number): TabHistory;',
   ]) {
     assert.ok(
       dts.includes(tsSymbol),
@@ -115,6 +121,16 @@ for (const [condition, dir] of [
   ['default', 'web'],
 ]) {
   const entry = manifest.exports['.'][condition];
+  assert.strictEqual(entry.types, `./${dir}/browser_core_wasm.d.ts`);
+  assert.strictEqual(entry.default, `./${dir}/browser_core_wasm.js`);
+}
+
+for (const [subpath, dir] of [
+  ['./web', 'web'],
+  ['./bundler', 'bundler'],
+]) {
+  const entry = manifest.exports[subpath];
+  assert.ok(entry, `manifest.exports[${subpath}] missing`);
   assert.strictEqual(entry.types, `./${dir}/browser_core_wasm.d.ts`);
   assert.strictEqual(entry.default, `./${dir}/browser_core_wasm.js`);
 }
