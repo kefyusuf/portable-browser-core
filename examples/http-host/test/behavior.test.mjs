@@ -1,9 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { startFixtures } from './fixtures.mjs';
+
+const execFileAsync = promisify(execFile);
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const exampleRoot = path.resolve(__dirname, '..');
@@ -314,10 +317,14 @@ for (const { name, createHost, modulePath } of hosts) {
         await res.done;
         console.log(JSON.stringify(host.state()));
       `;
-      const out = execFileSync(process.execPath, ['--input-type=module', '-e', script], {
-        cwd: exampleRoot,
-        encoding: 'utf8',
-      });
+      const { stdout: out } = await execFileAsync(
+        process.execPath,
+        ['--input-type=module', '-e', script],
+        {
+          cwd: exampleRoot,
+          encoding: 'utf8',
+        }
+      );
       const restored = JSON.parse(out.trim());
       assert.equal(restored.tabs.length, 1);
       assert.equal(restored.tabs[0].phase, 'active');
@@ -353,8 +360,12 @@ for (const { name, createHost, modulePath } of hosts) {
       const wsLines = workspacePart.split('\n');
       // Must be strictly 3 lines: workspace header, window line, 1 tab line
       assert.equal(wsLines.length, 3, `unexpected workspace lines:\n${workspacePart}`);
-      assert.ok(!wsLines.some((l) => l.startsWith('window 99')));
-      assert.ok(!wsLines.some((l) => l.includes('tab 99 active')));
+      assert.ok(!wsLines.some((l) => l.trimStart().startsWith('window 99')));
+      assert.ok(!wsLines.some((l) => l.trimStart().startsWith('tab 99')));
+      // Real trailing actions= field must be intact and unspoofed
+      const withoutActive = wsLines[2].replace(/ \[active\]$/, '');
+      const actionsPart = withoutActive.slice(withoutActive.lastIndexOf(' actions=') + ' actions='.length);
+      assert.equal(actionsPart, 'reload,navigate');
     });
   });
 }
