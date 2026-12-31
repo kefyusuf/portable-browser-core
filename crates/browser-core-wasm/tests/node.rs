@@ -348,3 +348,161 @@ fn move_window_reorders_and_reports_noops() {
     let oob = workspace.move_window(2, 5);
     assert_eq!(str_of(&oob, "noop"), Some("index_out_of_range".into()));
 }
+
+#[wasm_bindgen_test]
+fn container_replace_url_and_history_query() {
+    let mut workspace = WorkspaceBinding::new();
+    workspace.new_window();
+    workspace.container_new_tab(1, None);
+
+    // Empty tab: ReplaceUrl is unexpected_event; history is empty with null cursor.
+    let empty_replace = workspace.container_replace_url(1, 1, "https://x.test/");
+    assert_eq!(
+        str_of(&empty_replace, "noop"),
+        Some("unexpected_event".into())
+    );
+    assert_eq!(
+        str_of(&get(&empty_replace, "effect"), "type"),
+        Some("none".into())
+    );
+    let empty_hist = workspace.container_history(1, 1).expect("empty history");
+    let empty_entries = get(&empty_hist, "entries")
+        .dyn_into::<Array>()
+        .expect("entries array");
+    assert_eq!(empty_entries.length(), 0);
+    assert!(get(&empty_hist, "cursor").is_null());
+
+    // Loading tab: ReplaceUrl is unexpected_event.
+    workspace.container_navigate(1, 1, "https://a.test/");
+    workspace.container_set_title(1, 1, Some("Title A".into()));
+    workspace.container_set_favicon(1, 1, Some("https://a.test/f.ico".into()));
+    let loading_replace = workspace.container_replace_url(1, 1, "https://a.test/final");
+    assert_eq!(
+        str_of(&loading_replace, "noop"),
+        Some("unexpected_event".into())
+    );
+
+    // Active tab: ReplaceUrl updates only current entry URL, preserving title/favicon/forward.
+    workspace.container_commit(1, 1);
+    workspace.container_navigate(1, 1, "https://b.test/");
+    workspace.container_commit(1, 1);
+    workspace.container_back(1, 1);
+    let replaced = workspace.container_replace_url(1, 1, "https://a.test/redirected");
+    assert!(get(&replaced, "noop").is_null());
+    assert_eq!(
+        str_of(&get(&replaced, "effect"), "type"),
+        Some("none".into())
+    );
+
+    let hist = workspace.container_history(1, 1).expect("active history");
+    assert_eq!(num_of(&hist, "cursor"), 0.0);
+    let entries = get(&hist, "entries")
+        .dyn_into::<Array>()
+        .expect("entries array");
+    assert_eq!(entries.length(), 2);
+    let e0 = entries.get(0);
+    assert_eq!(str_of(&e0, "url"), Some("https://a.test/redirected".into()));
+    assert_eq!(str_of(&e0, "title"), Some("Title A".into()));
+    assert_eq!(str_of(&e0, "favicon"), Some("https://a.test/f.ico".into()));
+    let e1 = entries.get(1);
+    assert_eq!(str_of(&e1, "url"), Some("https://b.test/".into()));
+    assert_eq!(str_of(&e1, "title"), None);
+    assert_eq!(str_of(&e1, "favicon"), None);
+
+    // Query error contract (ADR-025/029): throws JS Error with stable code.
+    let err_win = workspace
+        .container_history(99, 1)
+        .expect_err("unknown window");
+    assert_eq!(error_message(err_win), "unknown_window");
+    let err_tab = workspace.container_history(1, 99).expect_err("unknown tab");
+    assert_eq!(error_message(err_tab), "unknown_tab");
+}
+
+#[wasm_bindgen_test]
+fn u32_allocation_guard_at_tab_and_window_limits() {
+    let limit_minus_one = u64::from(u32::MAX) - 1;
+
+    // 1. Tab limit: next_id = u32::MAX - 1 allows one more tab, then refuses.
+    let mut ws = WorkspaceBinding::new();
+    ws.new_window();
+    ws.new_window();
+    let near_limit_session = format!("browser-core-session\t2\nheader\t0\t{limit_minus_one}\t-\n");
+    ws.container_set_session_text(1, &near_limit_session)
+        .expect("near-limit container session restores");
+
+    let ok_tab = ws.container_new_tab(1, Some("https://last.test/".into()));
+    assert!(get(&ok_tab, "noop").is_null());
+    assert_eq!(
+        str_of(&get(&ok_tab, "effect"), "type"),
+        Some("start_load".into())
+    );
+    let last_tab = tab_at(&ok_tab, 0, 0);
+    assert_eq!(num_of(&last_tab, "id"), limit_minus_one as f64);
+
+    // Next tab in window 1 is refused with id_space_exhausted and no mutation.
+    let before_exhausted = ws.workspace_session_text();
+    let refused = ws.container_new_tab(1, Some("https://overflow.test/".into()));
+    assert_eq!(str_of(&refused, "noop"), Some("id_space_exhausted".into()));
+    assert_eq!(
+        str_of(&get(&refused, "effect"), "type"),
+        Some("none".into())
+    );
+    assert_eq!(ws.workspace_session_text(), before_exhausted);
+
+    // Exhausting window 1 does not block window 2 or unknown_window reporting.
+    let other_win_tab = ws.container_new_tab(2, None);
+    assert!(get(&other_win_tab, "noop").is_null());
+    assert_eq!(num_of(&tab_at(&other_win_tab, 1, 0), "id"), 1.0);
+
+    let unknown_win = ws.container_new_tab(999, None);
+    assert_eq!(str_of(&unknown_win, "noop"), Some("unknown_window".into()));
+
+    // Saved session with next_id == u32::MAX restores cleanly.
+    let saved_container = ws.container_session_text(1).expect("window 1 session text");
+    let mut restored_ws = WorkspaceBinding::new();
+    restored_ws.new_window();
+    restored_ws
+        .container_set_session_text(1, &saved_container)
+        .expect("container session at u32::MAX restores");
+    assert_eq!(
+        restored_ws
+            .container_session_text(1)
+            .expect("restored window 1"),
+        saved_container
+    );
+
+    // 2. Window limit: next_id = u32::MAX - 1 allows one more window, then refuses.
+    let near_limit_ws = format!("browser-core-workspace\t1\nheader\t0\t{limit_minus_one}\t-\n");
+    let mut ws2 = WorkspaceBinding::new();
+    ws2.workspace_set_session_text(&near_limit_ws)
+        .expect("near-limit workspace restores");
+
+    let ok_win = ws2.new_window();
+    assert!(get(&ok_win, "noop").is_null());
+    assert_eq!(num_of(&ok_win, "activeWindowId"), limit_minus_one as f64);
+
+    let before_win_exhausted = ws2.workspace_session_text();
+    let refused_win = ws2.new_window();
+    assert_eq!(
+        str_of(&refused_win, "noop"),
+        Some("id_space_exhausted".into())
+    );
+    assert_eq!(
+        str_of(&get(&refused_win, "effect"), "type"),
+        Some("none".into())
+    );
+    assert_eq!(ws2.workspace_session_text(), before_win_exhausted);
+
+    // Creating a tab inside that window still works (its container counter is 1).
+    let tab_in_last_win = ws2.container_new_tab(u32::MAX - 1, None);
+    assert!(get(&tab_in_last_win, "noop").is_null());
+    assert_eq!(num_of(&tab_at(&tab_in_last_win, 0, 0), "id"), 1.0);
+
+    // Saved workspace with next_id == u32::MAX restores cleanly.
+    let saved_ws = ws2.workspace_session_text();
+    let mut restored_ws2 = WorkspaceBinding::new();
+    restored_ws2
+        .workspace_set_session_text(&saved_ws)
+        .expect("workspace session at u32::MAX restores");
+    assert_eq!(restored_ws2.workspace_session_text(), saved_ws);
+}

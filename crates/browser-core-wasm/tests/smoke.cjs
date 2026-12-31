@@ -69,4 +69,31 @@ assert.throws(
   (err) => err instanceof Error && err.message === 'id_out_of_range'
 );
 
+// ADR-029: container_replace_url, container_history, and u32 allocation guard.
+const replaced = workspace.container_replace_url(1, 1, 'https://a.test/final');
+assert.strictEqual(replaced.noop, null);
+assert.strictEqual(replaced.effect.type, 'none');
+const hist = workspace.container_history(1, 1);
+assert.strictEqual(hist.cursor, 0);
+assert.strictEqual(hist.entries.length, 1);
+assert.strictEqual(hist.entries[0].url, 'https://a.test/final');
+assert.strictEqual(hist.entries[0].title, 'Example Domain');
+assert.throws(
+  () => workspace.container_history(1, 999),
+  (err) => err instanceof Error && err.message === 'unknown_tab'
+);
+assert.throws(
+  () => workspace.container_history(999, 1),
+  (err) => err instanceof Error && err.message === 'unknown_window'
+);
+
+const guardWs = new WorkspaceBinding();
+guardWs.workspace_set_session_text(
+  'browser-core-workspace\t1\nheader\t0\t4294967294\t-\n'
+);
+assert.strictEqual(guardWs.new_window().activeWindowId, 4294967294);
+const exhausted = guardWs.new_window();
+assert.strictEqual(exhausted.noop, 'id_space_exhausted');
+assert.strictEqual(exhausted.effect.type, 'none');
+
 console.log('npm package smoke test passed');
