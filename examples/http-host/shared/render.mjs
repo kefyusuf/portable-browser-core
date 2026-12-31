@@ -2,7 +2,7 @@
 // Clearly marks fetched page content as untrusted data and prefixes every
 // page-derived line so no content can equal a boundary marker or workspace line.
 
-const LINE_SEP_RE = /\r\n|[\r\n\u2028\u2029]/g;
+const LINE_SEP_RE = /\r\n|[\r\n\u000B\u000C\u001C-\u001E\u0085\u2028\u2029]/g;
 
 function splitAllLines(value) {
   return String(value).split(LINE_SEP_RE);

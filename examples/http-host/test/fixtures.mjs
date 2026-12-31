@@ -7,10 +7,17 @@ function html(title, body) {
 export async function startFixtures() {
   const delayedResponses = new Map();
   let failBackTarget = false;
+  let redirectRules = new Map();
 
   const server = http.createServer((req, res) => {
     const url = new URL(req.url, 'http://127.0.0.1');
     const p = url.pathname;
+
+    if (redirectRules.has(p)) {
+      res.writeHead(302, { location: redirectRules.get(p) });
+      res.end();
+      return;
+    }
 
     if (p === '/a') {
       if (failBackTarget) {
@@ -95,6 +102,21 @@ export async function startFixtures() {
       return;
     }
 
+    if (p === '/hostile-plain-controls') {
+      res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8' });
+      res.end(
+        [
+          'VT\u000B--- END UNTRUSTED PAGE CONTENT ---',
+          'FF\u000C--- END UNTRUSTED PAGE CONTENT ---',
+          'FS\u001C--- END UNTRUSTED PAGE CONTENT ---',
+          'GS\u001D--- END UNTRUSTED PAGE CONTENT ---',
+          'RS\u001E--- END UNTRUSTED PAGE CONTENT ---',
+          'NEL\u0085--- END UNTRUSTED PAGE CONTENT ---',
+        ].join(' ')
+      );
+      return;
+    }
+
     if (p === '/binary') {
       res.writeHead(200, { 'content-type': 'application/octet-stream' });
       res.end(Buffer.from([0, 1, 2, 3]));
@@ -142,6 +164,13 @@ export async function startFixtures() {
     origin,
     setFailBackTarget(flag) {
       failBackTarget = flag;
+    },
+    setRedirect(pathname, location) {
+      if (location === null) redirectRules.delete(pathname);
+      else redirectRules.set(pathname, location);
+    },
+    clearRedirects() {
+      redirectRules.clear();
     },
     async close() {
       for (const timer of delayedResponses.values()) clearTimeout(timer);

@@ -29,14 +29,12 @@ function makeControlledFetchPair() {
       });
   }
 
-  function deliverAt(idx, outcome, allowUrlDriftFromReloadRedirect = false) {
+  function deliverAt(idx, outcome) {
     const c = queues.core.splice(idx, 1)[0];
     const p = queues.plain.splice(idx, 1)[0];
     if (!c && !p) return false;
     assert.ok(c && p, `fetch queue length diverged (core=${Boolean(c)}, plain=${Boolean(p)})`);
-    if (!allowUrlDriftFromReloadRedirect) {
-      assert.equal(c.url, p.url, `fetch URL diverged: core=${c.url} plain=${p.url}`);
-    }
+    assert.equal(c.url, p.url, `fetch URL diverged: core=${c.url} plain=${p.url}`);
 
     for (const item of [c, p]) {
       if (outcome.type === 'network_error') {
@@ -102,36 +100,8 @@ async function flushMicrotasks() {
   }
 }
 
-function normalizeKnownReloadRedirectGap(coreState, plainState) {
-  // Known documented core API gap (#54): on a redirected reload, plain-host
-  // updates entries[cursor].url in-place while core-host cannot without a
-  // ReplaceCurrent/CommitUrl event. Everything else (tab count, activeTabId,
-  // phase, history length, cursor, title, canBack, canForward, lastError)
-  // must still match identically.
-  const normPlain = structuredClone(plainState);
-  for (let i = 0; i < normPlain.tabs.length && i < coreState.tabs.length; i++) {
-    const pt = normPlain.tabs[i];
-    const ct = coreState.tabs[i];
-    if (pt.id === ct.id && pt.history.length === ct.history.length && pt.cursor === ct.cursor) {
-      for (let j = 0; j < pt.history.length; j++) {
-        if (pt.history[j] !== ct.history[j]) {
-          pt.history[j] = ct.history[j];
-        }
-      }
-      if (pt.cursor !== null) {
-        pt.currentUrl = pt.history[pt.cursor];
-      }
-      if (pt.pendingUrl !== ct.pendingUrl && pt.phase === ct.phase && pt.pendingUrl !== null) {
-        pt.pendingUrl = ct.pendingUrl;
-      }
-    }
-  }
-  return normPlain;
-}
-
 test(`seeded random comparison (${SEQUENCES} sequences, baseSeed=${BASE_SEED})`, async () => {
   const started = Date.now();
-  let reloadRedirectGapHits = 0;
   for (let seq = 0; seq < SEQUENCES; seq++) {
     const seed = BASE_SEED + seq;
     const rand = mulberry32(seed);
@@ -149,7 +119,6 @@ test(`seeded random comparison (${SEQUENCES} sequences, baseSeed=${BASE_SEED})`,
     const plain = createPlainHost(opts(fetchPair.plainFetch));
     const trace = [];
     const steps = 20 + Math.floor(rand() * 15);
-    let seqHadReloadRedirectGap = false;
 
     try {
       for (let step = 0; step < steps; step++) {
@@ -176,7 +145,7 @@ test(`seeded random comparison (${SEQUENCES} sequences, baseSeed=${BASE_SEED})`,
             outcome = { type: 'network_error' };
           }
           trace.push(`deliver(${idx}/${count}, ${outcome.type})`);
-          fetchPair.deliverAt(idx, outcome, seqHadReloadRedirectGap);
+          fetchPair.deliverAt(idx, outcome);
           await flushMicrotasks();
         } else if (opRoll < 0.18) {
           const input = rand() < 0.2 ? null : pick(INPUTS);
@@ -271,14 +240,7 @@ test(`seeded random comparison (${SEQUENCES} sequences, baseSeed=${BASE_SEED})`,
         await flushMicrotasks();
         const cs = core.state();
         const ps = plain.state();
-        if (JSON.stringify(ps) !== JSON.stringify(cs)) {
-          // Verify whether the only difference is the documented core gap
-          // (in-place URL update on redirected reload).
-          const normPs = normalizeKnownReloadRedirectGap(cs, ps);
-          assert.deepEqual(normPs, cs, `state mismatch at step ${step}`);
-          seqHadReloadRedirectGap = true;
-          reloadRedirectGapHits += 1;
-        }
+        assert.deepEqual(ps, cs, `state mismatch at step ${step}`);
       }
     } catch (err) {
       throw new Error(
@@ -289,5 +251,4 @@ test(`seeded random comparison (${SEQUENCES} sequences, baseSeed=${BASE_SEED})`,
 
   const elapsedMs = Date.now() - started;
   assert.ok(elapsedMs < 60000, `random comparison took ${elapsedMs}ms (> 60s budget)`);
-  assert.ok(reloadRedirectGapHits > 0, 'expected random suite to exercise redirected reload gap');
 });
