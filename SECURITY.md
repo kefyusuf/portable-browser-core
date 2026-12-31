@@ -12,12 +12,12 @@ the affected input surface.
 
 **In scope** — surfaces that parse untrusted or host-provided text:
 
-- `resolve_navigation(&str)` — address-bar classification (ADR-004)
+- `resolve_navigation(&str)` — address-bar classification (ADR-004, ADR-027)
 - `TabContainer::from_session_text` / `Workspace::from_workspace_text` —
-  session format parsing and escaping (ADR-009, ADR-012)
-- `Workspace::observe_text` rendering (ADR-019), insofar as
+  session format parsing and escaping (ADR-009, ADR-012, ADR-023)
+- `Workspace::observe_text` rendering (ADR-019, ADR-024), insofar as
   host-controlled titles, favicons, or URLs flow into it
-- the WASM/JS bridge surface in `crates/browser-core-wasm`
+- the WASM/JS bridge surface in `crates/browser-core-wasm` (ADR-011, ADR-025)
 
 **Out of scope** — by the ADR-004 frozen boundary the core executes
 nothing: any issue in a *host's* execution of a returned decision (network

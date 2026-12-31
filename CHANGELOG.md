@@ -40,8 +40,10 @@ host conformance, CI/CD, and Rust API ergonomics:
   doc-tests, moved parser duplicate checks to $O(n)$ `HashSet` with zero-join
   embedded parsing, added `proptest` state-machine tests and upgraded fuzz
   oracles, ruled ADR-027 URL edge cases (bare IPv6, prose colons, outer
-  control bytes, bare IDN), and reconciled documentation/workspace hygiene.
-  (PRs #46, #47.)
+  control bytes, bare IDN), and reconciled documentation/workspace hygiene
+  (including quick-start examples in `README.md`, `docs/decisions/README.md`
+  ADR index, and `docs/session-format.md` wire specification; no ADR — no
+  semantics). (PRs #46, #47, #48.)
 
 ## M21 — Fuzz targets (2026-11-16)
 
