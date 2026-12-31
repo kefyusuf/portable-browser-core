@@ -10,8 +10,8 @@ event sequence over the same initial state yields identical states and
 effects on every platform.
 
 Because an agent reads state every step, the core provides
-`Workspace::observe_text()` (ADR-019, amended by ADR-024): a deterministic,
-compact, single-line-safe projection with phase-accurate per-tab action lists
+`Workspace::observe_text()` (ADR-019, amended by ADR-024 and ADR-028): a deterministic,
+compact, single-line-safe projection with phase-accurate agent-owned per-tab action lists
 and `[active]` markers — the observation is the agent's eyes.
 
 ## Crates & layout
@@ -56,7 +56,7 @@ load reports while something else is visible.
 | Navigation (M1 / ADR-027) | `resolve_navigation(&str) -> NavigationDecision` | `Url(String)` is a decision, **not** authorization |
 | Tab (M2) | `TabMachine::handle(TabEvent) -> TabOutcome`, `snapshot()`/`from_snapshot()` | `Navigate`/`Commit`/`Fail`/`Stop`/`Back`/`Forward`/`Reload`/`SetTitle`/`SetFavicon`; `SnapshotError` implements `Display` + `Error` |
 | Container (M3–M6 / ADR-023) | `TabContainer::handle(ContainerEvent)`, `to_session_text()`/`from_session_text()` | events address tabs by id; titles/favicons are per history entry (ADR-014/015); `SessionParseError` implements `Display` + `Error` |
-| Workspace (M7/M15/M17) | `Workspace::handle(WorkspaceEvent)`, `observe_text()`, `to_workspace_text()`/`from_workspace_text()` | `MoveWindow` (ADR-018); single-line-safe `observe_text()` (ADR-019/024); embeds container sessions verbatim (ADR-012); error types implement `Display` + `Error` |
+| Workspace (M7/M15/M17) | `Workspace::handle(WorkspaceEvent)`, `observe_text()`, `to_workspace_text()`/`from_workspace_text()` | `MoveWindow` (ADR-018); single-line-safe `observe_text()` (ADR-019/024/028); embeds container sessions verbatim (ADR-012); error types implement `Display` + `Error` |
 
 Outcomes carry at most one effect request: `TabEffect::StartLoad(url)` — a
 request the host executes under its own network policy. A returned URL is
@@ -88,8 +88,8 @@ escaping table, and validation invariants:
 - Workspace v1 (`browser-core-workspace\t1`): a header plus per-window
   embedded container blocks verbatim. (ADR-012.)
 - Observation text (`Workspace::observe_text()`): single-line-safe prompt
-  projection with `[active]` markers and phase-accurate `actions=` lists
-  (ADR-019, ADR-024).
+  projection with `[active]` markers and phase-accurate agent-owned `actions=` lists
+  (ADR-019, ADR-024, ADR-028).
 
 Both are validated and total: malformed input yields `malformed_session` /
 `malformed_workspace`, never a panic. Writers emit v2 / v1 respectively.
@@ -121,7 +121,7 @@ per step; count drift guards protect every fixture file.
 
 ## Decision records
 
-[ADR-004 through ADR-027](decisions/README.md) under `docs/decisions/` capture
+[ADR-004 through ADR-028](decisions/README.md) under `docs/decisions/` capture
 every accepted policy, each with its milestone or issue evidence. New work
 starts docs-first: milestone/issue + ADR when semantics change, maintainer
 acceptance, then implementation with golden/conformance tests and

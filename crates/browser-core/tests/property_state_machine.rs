@@ -5,7 +5,8 @@ use std::error::Error;
 
 use browser_core::{
     ContainerEvent, NoOpReason, SessionParseError, SnapshotError, TabContainer, TabEvent,
-    TabMachine, TabSnapshot, Workspace, WorkspaceEvent, WorkspaceParseError, WorkspaceSessionError,
+    TabMachine, TabPhase, TabSnapshot, TabSummary, Workspace, WorkspaceEvent, WorkspaceParseError,
+    WorkspaceSessionError,
 };
 use proptest::prelude::*;
 
@@ -123,12 +124,13 @@ fn sample_url(idx: u8) -> String {
 }
 
 fn sample_meta(idx: u8) -> String {
-    match idx % 6 {
+    match idx % 7 {
         0 => "Example Title".into(),
         1 => "tilde~and\\slash\"quote".into(),
         2 => "".into(),             // ADR-022 empty rejection
         3 => "bad\nnewline".into(), // control-byte rejection
         4 => "Page Two".into(),
+        5 => "spoof actions=commit,fail,set_title,set_favicon".into(),
         _ => "https://a.test/fav.ico".into(),
     }
 }
@@ -150,8 +152,8 @@ fn op_strategy() -> impl Strategy<Value = Op> {
         (0u8..5, 0u8..6).prop_map(|(w, t)| Op::Back(w, t)),
         (0u8..5, 0u8..6).prop_map(|(w, t)| Op::Forward(w, t)),
         (0u8..5, 0u8..6).prop_map(|(w, t)| Op::Reload(w, t)),
-        (0u8..5, 0u8..6, prop::option::of(0u8..6)).prop_map(|(w, t, m)| Op::SetTitle(w, t, m)),
-        (0u8..5, 0u8..6, prop::option::of(0u8..6)).prop_map(|(w, t, m)| Op::SetFavicon(w, t, m)),
+        (0u8..5, 0u8..6, prop::option::of(0u8..7)).prop_map(|(w, t, m)| Op::SetTitle(w, t, m)),
+        (0u8..5, 0u8..6, prop::option::of(0u8..7)).prop_map(|(w, t, m)| Op::SetFavicon(w, t, m)),
     ]
 }
 
@@ -282,6 +284,108 @@ fn apply_op(workspace: &mut Workspace, op: &Op) {
     }
 }
 
+const HOST_REPORT_ACTIONS: [&str; 4] = ["commit", "fail", "set_title", "set_favicon"];
+
+/// Extracts the real trailing `actions=` value from a tab observation line
+/// (after stripping the leading `"  tab "` prefix), ignoring any spoofed
+/// ` actions=` substrings inside quoted `title=` or `favicon=` fields.
+fn extract_tab_actions(tab_line_rest: &str) -> &str {
+    let without_active = tab_line_rest
+        .strip_suffix(" [active]")
+        .unwrap_or(tab_line_rest);
+    let (_, actions) = without_active
+        .rsplit_once(" actions=")
+        .expect("actions segment present");
+    assert!(
+        !actions.chars().any(char::is_whitespace),
+        "trailing actions segment must not contain whitespace: {actions:?}"
+    );
+    actions
+}
+
+fn expected_agent_actions(tab: &TabSummary) -> Vec<&'static str> {
+    match tab.state.phase {
+        TabPhase::Empty => vec!["navigate"],
+        TabPhase::Loading => vec!["navigate", "stop"],
+        TabPhase::Active => {
+            let mut actions = Vec::new();
+            if tab.state.can_back {
+                actions.push("back");
+            }
+            if tab.state.can_forward {
+                actions.push("forward");
+            }
+            actions.push("reload");
+            actions.push("navigate");
+            actions
+        }
+    }
+}
+
+#[test]
+fn actions_parser_reads_final_field_even_when_title_or_favicon_spoofs_actions() {
+    let mut workspace = Workspace::new();
+    workspace.handle(WorkspaceEvent::NewWindow);
+
+    // Tab 1 (Active, inactive slot): title and favicon contain spoofed ` actions=` tokens.
+    workspace.handle(WorkspaceEvent::Container(
+        1,
+        ContainerEvent::NewTab(Some("https://a.test/".into())),
+    ));
+    workspace.handle(WorkspaceEvent::Container(
+        1,
+        ContainerEvent::Tab(1, TabEvent::Commit),
+    ));
+    workspace.handle(WorkspaceEvent::Container(
+        1,
+        ContainerEvent::SetTitle(1, Some("fake actions=commit,fail [active] trailing".into())),
+    ));
+    workspace.handle(WorkspaceEvent::Container(
+        1,
+        ContainerEvent::SetFavicon(1, Some("ico actions=set_title,set_favicon".into())),
+    ));
+
+    // Tab 2 (Loading, active slot): pending title contains a spoofed ` actions=` token.
+    workspace.handle(WorkspaceEvent::Container(
+        1,
+        ContainerEvent::NewTab(Some("https://b.test/".into())),
+    ));
+    workspace.handle(WorkspaceEvent::Container(
+        1,
+        ContainerEvent::SetTitle(2, Some("loading actions=commit,fail,set_title".into())),
+    ));
+
+    let obs = workspace.observe_text();
+    let tab_lines: Vec<&str> = obs
+        .lines()
+        .filter_map(|line| line.strip_prefix("  tab "))
+        .collect();
+    assert_eq!(tab_lines.len(), 2);
+
+    // Negative check: a naive first-match split on `" actions="` would read the
+    // spoofed title substring instead of the real trailing field.
+    assert!(
+        tab_lines[0]
+            .split(" actions=")
+            .nth(1)
+            .unwrap()
+            .starts_with("commit,fail"),
+        "test fixture must contain spoofed actions= in title"
+    );
+
+    // The trailing parser must recover the exact real agent-owned actions list.
+    let tab1_actions: Vec<&str> = extract_tab_actions(tab_lines[0]).split(',').collect();
+    let tab2_actions: Vec<&str> = extract_tab_actions(tab_lines[1]).split(',').collect();
+    assert_eq!(tab1_actions, vec!["reload", "navigate"]);
+    assert_eq!(tab2_actions, vec!["navigate", "stop"]);
+    for action in tab1_actions.iter().chain(tab2_actions.iter()) {
+        assert!(
+            !HOST_REPORT_ACTIONS.contains(action),
+            "host-report action {action:?} must never be advertised"
+        );
+    }
+}
+
 proptest! {
     #[test]
     fn random_workspace_sequences_round_trip_and_match_advertised_actions(
@@ -306,7 +410,8 @@ proptest! {
         let lines: Vec<&str> = obs.lines().collect();
         prop_assert_eq!(lines.len(), 1 + view.windows.len() + total_tabs);
 
-        // 3. Every advertised action in observe_text() is legal (never UnexpectedEvent).
+        // 3. `actions=` matches the exact ADR-028 agent-owned list, never
+        //    advertises host-report actions, and every advertised action is legal.
         let mut current_window: Option<u64> = None;
         for line in &lines[1..] {
             if let Some(rest) = line.strip_prefix("window ") {
@@ -317,25 +422,40 @@ proptest! {
             if let Some(rest) = line.strip_prefix("  tab ") {
                 let wid = current_window.expect("tab follows window");
                 let tid = rest.split_whitespace().next().unwrap().parse::<u64>().unwrap();
-                let actions_part = rest
-                    .split(" actions=")
-                    .nth(1)
-                    .expect("actions segment present")
-                    .split_whitespace()
-                    .next()
-                    .unwrap();
-                for action in actions_part.split(',') {
+                let tab_summary = view
+                    .windows
+                    .iter()
+                    .find(|w| w.id == wid)
+                    .and_then(|w| w.container.tabs.iter().find(|t| t.id == tid))
+                    .expect("observed tab exists in workspace view");
+
+                let actions_part = extract_tab_actions(rest);
+                let advertised: Vec<&str> = actions_part.split(',').collect();
+                for action in &advertised {
+                    prop_assert!(
+                        !HOST_REPORT_ACTIONS.contains(action),
+                        "host-report action {} must never be advertised in observe_text()",
+                        action
+                    );
+                }
+                let expected = expected_agent_actions(tab_summary);
+                prop_assert_eq!(
+                    &advertised,
+                    &expected,
+                    "advertised actions mismatch for window {} tab {} ({:?})",
+                    wid,
+                    tid,
+                    tab_summary.state.phase
+                );
+
+                for action in advertised {
                     let mut probe = workspace.clone();
                     let event = match action {
                         "back" => ContainerEvent::Tab(tid, TabEvent::Back),
                         "forward" => ContainerEvent::Tab(tid, TabEvent::Forward),
                         "reload" => ContainerEvent::Tab(tid, TabEvent::Reload),
                         "navigate" => ContainerEvent::Tab(tid, TabEvent::Navigate("https://probe.test/".into())),
-                        "commit" => ContainerEvent::Tab(tid, TabEvent::Commit),
-                        "fail" => ContainerEvent::Tab(tid, TabEvent::Fail),
                         "stop" => ContainerEvent::Tab(tid, TabEvent::Stop),
-                        "set_title" => ContainerEvent::SetTitle(tid, Some("Probe".into())),
-                        "set_favicon" => ContainerEvent::SetFavicon(tid, Some("https://probe.test/f.ico".into())),
                         other => panic!("unexpected advertised action {other:?}"),
                     };
                     let outcome = probe.handle(WorkspaceEvent::Container(wid, event));

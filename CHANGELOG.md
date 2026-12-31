@@ -4,6 +4,18 @@ All notable changes to the portable browser decision core. Milestone evidence
 (PR number, accepted head, CI run) is recorded per entry and in each
 milestone document under `docs/milestones/`.
 
+## Unreleased
+
+- **Breaking — Agent-owned actions only in `observe_text()` (#50, ADR-028):**
+  Amended ADR-019 and ADR-024 so per-tab `actions=` in
+  `Workspace::observe_text()` advertises only agent-owned actions (`Empty`:
+  `navigate`; `Loading`: `navigate,stop`; `Active`:
+  `[back,][forward,]reload,navigate`) and no longer lists host-owned engine
+  reports (`commit`, `fail`, `set_title`, `set_favicon`). `TabEvent`,
+  `ContainerEvent`, `TabEffect`, no-op reasons, session formats, and WASM
+  methods are unchanged; host-side enforcement of agent vs. engine call
+  boundaries remains the host's responsibility.
+
 ## Post-M22 Hardening & Conformance (2026-12-30)
 
 Industry-standards audit follow-ups across security, semantics, packaging,

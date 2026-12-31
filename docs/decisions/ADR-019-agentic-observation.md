@@ -1,6 +1,6 @@
 # ADR-019 — Agentic purpose and the observation contract
 
-**Status:** Accepted and merged 2026-10-29 (PR #17, accepted head `e9afe27`, CI run 40942369390). See the M17 milestone for the evidence index.
+**Status:** Accepted and merged 2026-10-29 (PR #17, accepted head `e9afe27`, CI run 40942369390; amended by ADR-024 and ADR-028). See the M17 milestone for the evidence index.
 
 ## Context
 

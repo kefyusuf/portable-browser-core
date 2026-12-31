@@ -53,11 +53,20 @@ instance on a single serialized loop:
    - `new_window`, `close_window`, `activate_window`, `move_window`
    - `container_new_tab`, `container_close_tab`, `container_activate_tab`, `container_move_tab`
    - `container_navigate`, `container_back`, `container_forward`, `container_reload`, `container_stop`
-2. **Engine-owned factual reports (observed reality):**
+2. **Engine-owned factual reports (observed reality — host only):**
    - `container_commit` — the active pending load succeeded
    - `container_fail` — the active pending load failed
-   - `container_stop` — the active pending load was cancelled by user/engine
+   - `container_stop` — the active pending load was cancelled by the engine (also available as an agent/user cancellation intent)
    - `container_set_title`, `container_set_favicon` — document metadata reported by the engine for the active load or committed document
+
+Per [ADR-028](decisions/ADR-028-agent-owned-observation-actions.md),
+`observe_text()` advertises **only agent-owned per-tab actions** (`navigate`,
+`stop`, `back`, `forward`, `reload`) in `actions=` and omits engine-owned host
+reports (`commit`, `fail`, `set_title`, `set_favicon`). Because that exclusion
+is an observation contract rather than an authorization mechanism, the host's
+agent/tool boundary must still ensure an agent cannot directly invoke
+host-report methods (`container_commit`, `container_fail`,
+`container_set_title`, `container_set_favicon`).
 
 Event methods are total and never throw: invalid combinations return
 `{ noop: reason }` (e.g. `at_boundary`, `unexpected_event`, `unknown_tab`,
@@ -70,8 +79,8 @@ with a stable error code message (`"unknown_window"`, `"malformed_session"`,
 
 1. **Observe** — `workspace.observe_text()` gives a compact, single-line-safe
    state projection (windows with `[active]`, tabs with phase, escaped URLs,
-   quoted titles/favicons, phase-accurate `actions=`, and `[active]` on the
-   active tab; ADR-019 / ADR-024).
+   quoted titles/favicons, phase-accurate agent-owned `actions=`, and `[active]`
+   on the active tab; ADR-019 / ADR-024 / ADR-028).
 2. **Decide** — the agent (LLM or policy) picks the next action. Address-bar
    inputs go through `resolve_navigation` first; only `Url` decisions become
    navigations. `Search` results are the host's to resolve against its own

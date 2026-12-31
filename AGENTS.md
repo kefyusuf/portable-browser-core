@@ -34,4 +34,4 @@ Every PR must pass all 5 jobs on the exact head before merging:
 ## Dependency & ADR discipline
 
 - Exact manifest pins while `publish = false` (ADR-020). The `wasm-bindgen` trio (`wasm-bindgen`, `wasm-bindgen-test`, and CI's `wasm-bindgen-cli`) moves in lockstep (`0.2.N` ↔ `0.3.(N-50)` ↔ `0.2.N`).
-- Any semantics change requires an ADR under `docs/decisions/` (next available: `ADR-028`) before or alongside implementation; non-semantic changes record `"no ADR — no semantics"`.
+- Any semantics change requires an ADR under `docs/decisions/` (next available: `ADR-029`) before or alongside implementation; non-semantic changes record `"no ADR — no semantics"`.

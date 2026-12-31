@@ -1,6 +1,6 @@
 # ADR-024 — Observation action accuracy, control-character escaping, and active-tab visibility
 
-**Status:** Accepted (issue #30, amending ADR-019).
+**Status:** Accepted (issue #30, amending ADR-019; amended by ADR-028 to advertise only agent-owned actions in `actions=`).
 
 ## Context
 
