@@ -6,6 +6,14 @@ milestone document under `docs/milestones/`.
 
 ## Unreleased
 
+- **HTTP-only example host comparison (#54, no ADR — no semantics):** Added
+  `examples/http-host/` implementing the same resumable multi-tab reading
+  session twice (`core-host.mjs` over `portable-browser-core` and
+  `plain-host.mjs` in plain JavaScript) with shared guarded fetch/HTML/render
+  modules, a shared behavior suite, and a 1,200-sequence seeded random
+  comparison; recorded measurements, workarounds, gaps, and recommendation in
+  `docs/notes/http-host-findings.md` (local measurement only; core crates
+  unmodified).
 - **CDP spike against real Chromium (#51, no ADR — no semantics):** Added
   disposable zero-dependency CDP measurement harness under `spikes/cdp/` and
   recorded 3-run raw findings, core API gaps, and architectural recommendation

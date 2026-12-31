@@ -115,7 +115,7 @@ export function createHost(options = {}) {
       inFlight.delete(tabId);
 
       if (!res.ok) {
-        if (kind === 'pending') {
+        if (kind === 'fresh' || kind === 'reload') {
           binding.container_fail(WINDOW_ID, tabId);
         }
         lastErrors.set(tabId, res.error);
@@ -125,11 +125,20 @@ export function createHost(options = {}) {
       const page = extractPage(res.body, res.contentType, res.finalUrl);
       const title = sanitizeTitle(page.title);
 
-      if (kind === 'pending') {
+      if (kind === 'fresh') {
         // Workaround: Commit takes no finalUrl; overwrite pending target on redirect.
         if (res.finalUrl !== url) {
           binding.container_navigate(WINDOW_ID, tabId, res.finalUrl);
         }
+        if (title !== null) {
+          binding.container_set_title(WINDOW_ID, tabId, title);
+        }
+        binding.container_commit(WINDOW_ID, tabId);
+      } else if (kind === 'reload') {
+        // Core gap: calling container_navigate on a redirected reload would
+        // convert Reload into Fresh, appending a duplicate entry and dropping
+        // forward history. Calling container_commit preserves history length
+        // but cannot update entries[cursor].url in-place.
         if (title !== null) {
           binding.container_set_title(WINDOW_ID, tabId, title);
         }
@@ -160,7 +169,7 @@ export function createHost(options = {}) {
 
     const snap = binding.container_new_tab(WINDOW_ID, classified.url);
     const tabId = snap.windows[0].container.activeTabId;
-    const done = startFetch(tabId, snap.effect.url, 'pending');
+    const done = startFetch(tabId, snap.effect.url, 'fresh');
     return { ok: true, tabId, done };
   }
 
@@ -173,7 +182,7 @@ export function createHost(options = {}) {
     if (snap.noop !== null) {
       return { ok: false, error: snap.noop, done: Promise.resolve({ ok: false, error: snap.noop }) };
     }
-    const done = startFetch(tabId, snap.effect.url, 'pending');
+    const done = startFetch(tabId, snap.effect.url, 'fresh');
     return { ok: true, done };
   }
 
@@ -207,7 +216,7 @@ export function createHost(options = {}) {
     if (snap.noop !== null) {
       return { ok: false, error: snap.noop, done: Promise.resolve({ ok: false, error: snap.noop }) };
     }
-    const done = startFetch(tabId, snap.effect.url, 'pending');
+    const done = startFetch(tabId, snap.effect.url, 'reload');
     return { ok: true, done };
   }
 
@@ -264,7 +273,11 @@ export function createHost(options = {}) {
     for (const tab of snap.windows[0].container.tabs) {
       if (tab.phase === 'loading') {
         if (resumePending) {
-          loads.push(startFetch(tab.id, tab.pendingUrl, 'pending'));
+          const isReload = binding
+            .container_session_text(WINDOW_ID)
+            .split('\n')
+            .some((l) => l.startsWith(`tab\t${tab.id}\t`) && l.split('\t')[3] === 'reload');
+          loads.push(startFetch(tab.id, tab.pendingUrl, isReload ? 'reload' : 'fresh'));
         } else {
           const settled = binding.container_stop(WINDOW_ID, tab.id);
           const settledTab = settled.windows[0].container.tabs.find((t) => t.id === tab.id);

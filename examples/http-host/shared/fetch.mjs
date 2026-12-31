@@ -92,6 +92,7 @@ export async function guardedFetch(initialUrl, options = {}) {
     timedOut = true;
     timeoutController.abort();
   }, timeoutMs);
+  timer.unref?.();
 
   const combinedSignal = callerSignal
     ? AbortSignal.any([callerSignal, timeoutController.signal])
