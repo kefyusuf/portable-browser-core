@@ -1,6 +1,6 @@
 # ADR-016 — M13 npm packaging (preparation)
 
-**Status:** Accepted and merged 2026-10-27 (PR #13, accepted head `c45be01`, CI run 40780409894). See the M13 milestone for the evidence index. ADR-017 later adds the browser target outputs.
+**Status:** Accepted and merged 2026-10-27 (PR #13, accepted head `c45be01`, CI run 40780409894). See the M13 milestone for the evidence index. ADR-017 later adds the browser target outputs; [ADR-030](ADR-030-npm-publishing-policy.md) records the npm publishing policy.
 
 **Implementation refinements (recorded 2026-10-27):** the generated glue exposes the Rust names verbatim (snake_case — `resolve_navigation`, `new_window`, …); camelCase aliasing stays a later decision for when a consumer exists. Binding id parameters are narrowed to **u32** (plain JS Numbers), widened losslessly to the core's `u64` — the packaging smoke test surfaced the BigInt friction of u64 parameters, and Numbers keep the JS surface symmetric (ids also serialize as Numbers in snapshots).
 

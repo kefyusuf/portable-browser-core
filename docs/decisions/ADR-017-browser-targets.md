@@ -1,6 +1,6 @@
 # ADR-017 — M14 browser target outputs
 
-**Status:** Accepted and merged 2026-10-27 (PR #14, accepted head `df83d62`, CI run 40912565912). See the M14 milestone for the evidence index.
+**Status:** Accepted and merged 2026-10-27 (PR #14, accepted head `df83d62`, CI run 40912565912). See the M14 milestone for the evidence index. Amended by [ADR-030](ADR-030-npm-publishing-policy.md) (adds explicit `./web` and `./bundler` subpath exports and clarifies bundler resolution).
 
 ## Context
 

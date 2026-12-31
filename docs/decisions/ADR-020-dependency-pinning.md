@@ -1,6 +1,6 @@
 # ADR-020 — Dependency pinning policy
 
-**Status:** Accepted and merged 2026-11-16 (PR #20, accepted head `8ef1b89`, CI run 43922412304). See the M20 milestone for the evidence index.
+**Status:** Accepted and merged 2026-11-16 (PR #20, accepted head `8ef1b89`, CI run 43922412304). See the M20 milestone for the evidence index. Amended by [ADR-030](ADR-030-npm-publishing-policy.md) (crates remain `publish = false` with exact pins while npm publishes `portable-browser-core`).
 
 ## Context
 
