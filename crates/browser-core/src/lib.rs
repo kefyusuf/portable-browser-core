@@ -13,10 +13,10 @@ pub use container::{
 };
 pub use navigation::{resolve_navigation, NavigationDecision, RejectionReason};
 pub use tab::{
-    EntrySnapshot, NoOpReason, PendingSnapshot, SnapshotError, TabEffect, TabEvent, TabMachine,
-    TabOutcome, TabPhase, TabSnapshot, TabStateView,
+    EntrySnapshot, NoOpReason, PendingSnapshot, SnapshotError, TabEffect, TabEvent, TabHistory,
+    TabMachine, TabOutcome, TabPhase, TabSnapshot, TabStateView,
 };
 pub use workspace::{
-    WindowSummary, Workspace, WorkspaceEvent, WorkspaceNoOpReason, WorkspaceOutcome,
-    WorkspaceParseError, WorkspaceSessionError, WorkspaceView,
+    TabHistoryError, WindowSummary, Workspace, WorkspaceEvent, WorkspaceNoOpReason,
+    WorkspaceOutcome, WorkspaceParseError, WorkspaceSessionError, WorkspaceView,
 };

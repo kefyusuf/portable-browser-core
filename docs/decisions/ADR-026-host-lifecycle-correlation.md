@@ -1,6 +1,6 @@
 # ADR-026 — Host-owned navigation lifecycle correlation and asynchronous conformance
 
-**Status:** Accepted (issue #37, qualifying ADR-005, ADR-009, ADR-019).
+**Status:** Accepted (issue #37, qualifying ADR-005, ADR-009, ADR-019). Amended by [ADR-029](ADR-029-replace-url-history-query-and-u32-guard.md) (defines redirect recording via `TabEvent::ReplaceUrl`).
 
 ## Context
 

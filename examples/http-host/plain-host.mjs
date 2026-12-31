@@ -212,8 +212,9 @@ export function createHost(options = {}) {
         if (title !== null) tab.entries[tab.cursor].title = title;
         tab.pending = null;
       } else if (kind === 'history' || kind === 'restore') {
-        if (tab.cursor !== null && title !== null) {
-          tab.entries[tab.cursor].title = title;
+        if (tab.cursor !== null) {
+          tab.entries[tab.cursor].url = res.finalUrl;
+          if (title !== null) tab.entries[tab.cursor].title = title;
         }
       }
 

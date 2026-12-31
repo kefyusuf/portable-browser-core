@@ -8,7 +8,7 @@
 use std::collections::HashSet;
 
 use super::container::{ContainerEvent, ContainerOutcome, ContainerView, TabContainer};
-use super::tab::{TabEffect, TabPhase};
+use super::tab::{TabEffect, TabHistory, TabPhase};
 
 /// An event the host submits to the workspace.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -105,6 +105,33 @@ impl std::fmt::Display for WorkspaceSessionError {
 
 impl std::error::Error for WorkspaceSessionError {}
 
+/// Why a tab-history lookup failed (ADR-029).
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum TabHistoryError {
+    /// No window with the addressed id exists.
+    UnknownWindow,
+    /// No tab with the addressed id exists in that window.
+    UnknownTab,
+}
+
+impl TabHistoryError {
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::UnknownWindow => "unknown_window",
+            Self::UnknownTab => "unknown_tab",
+        }
+    }
+}
+
+impl std::fmt::Display for TabHistoryError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+impl std::error::Error for TabHistoryError {}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 struct WindowSlot {
     id: u64,
@@ -174,6 +201,26 @@ impl Workspace {
             .map(|slot| slot.container.next_id())
             .max()
             .unwrap_or(1)
+    }
+
+    /// The addressed window container's `next_id` counter, or `None` when the
+    /// window does not exist (ADR-029).
+    #[must_use]
+    pub fn container_next_id(&self, window: u64) -> Option<u64> {
+        let index = self.window_index(window)?;
+        Some(self.windows[index].container.next_id())
+    }
+
+    /// Read-only view of the addressed tab's committed history and cursor
+    /// (ADR-029).
+    pub fn tab_history(&self, window: u64, tab: u64) -> Result<TabHistory, TabHistoryError> {
+        let index = self
+            .window_index(window)
+            .ok_or(TabHistoryError::UnknownWindow)?;
+        self.windows[index]
+            .container
+            .tab_history(tab)
+            .ok_or(TabHistoryError::UnknownTab)
     }
 
     #[must_use]

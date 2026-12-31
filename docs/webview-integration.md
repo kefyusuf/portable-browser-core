@@ -57,23 +57,26 @@ instance on a single serialized loop:
    - `container_commit` — the active pending load succeeded
    - `container_fail` — the active pending load failed
    - `container_stop` — the active pending load was cancelled by the engine (also available as an agent/user cancellation intent)
+   - `container_replace_url` — replace only the URL of the current committed entry (for example after an allowed HTTP redirect, ADR-029)
    - `container_set_title`, `container_set_favicon` — document metadata reported by the engine for the active load or committed document
 
-Per [ADR-028](decisions/ADR-028-agent-owned-observation-actions.md),
+Per [ADR-028](decisions/ADR-028-agent-owned-observation-actions.md) and
+[ADR-029](decisions/ADR-029-replace-url-history-query-and-u32-guard.md),
 `observe_text()` advertises **only agent-owned per-tab actions** (`navigate`,
 `stop`, `back`, `forward`, `reload`) in `actions=` and omits engine-owned host
-reports (`commit`, `fail`, `set_title`, `set_favicon`). Because that exclusion
-is an observation contract rather than an authorization mechanism, the host's
-agent/tool boundary must still ensure an agent cannot directly invoke
-host-report methods (`container_commit`, `container_fail`,
-`container_set_title`, `container_set_favicon`).
+reports (`commit`, `fail`, `replace_url`, `set_title`, `set_favicon`). Because
+that exclusion is an observation contract rather than an authorization
+mechanism, the host's agent/tool boundary must still ensure an agent cannot
+directly invoke host-report methods (`container_commit`, `container_fail`,
+`container_replace_url`, `container_set_title`, `container_set_favicon`).
 
 Event methods are total and never throw: invalid combinations return
 `{ noop: reason }` (e.g. `at_boundary`, `unexpected_event`, `unknown_tab`,
-`index_out_of_range`). Session boundary methods (`container_session_text`,
-`container_set_session_text`, `workspace_set_session_text`) throw a JS `Error`
-with a stable error code message (`"unknown_window"`, `"malformed_session"`,
-`"malformed_workspace"`, or `"id_out_of_range"`, ADR-025).
+`index_out_of_range`, `id_space_exhausted`). Query and session boundary methods
+(`container_history`, `container_session_text`, `container_set_session_text`,
+`workspace_set_session_text`) throw a JS `Error` with a stable error code
+message (`"unknown_window"`, `"unknown_tab"`, `"malformed_session"`,
+`"malformed_workspace"`, or `"id_out_of_range"`, ADR-025, ADR-029).
 
 ## The integration loop
 
@@ -114,10 +117,22 @@ load-attempt correlation**:
   `commit` or `fail` is delivered; drop any duplicate terminal callbacks (the
   core independently treats extra `commit`/`fail`/`stop` events as
   `unexpected_event`).
-- **Redirect policy ownership:** The host owns HTTP/meta/JS redirects, scheme
-  restrictions, and SSRF checks (ADR-004). Decide at the host whether to reject
-  a redirect or record a redirected URL; `browser-core` never follows
-  redirects.
+- **Redirect recording (ADR-029):** The host owns HTTP/meta/JS redirects,
+  scheme restrictions, and SSRF checks (ADR-004); `browser-core` never follows
+  redirects. Once an allowed load completes with `final_url !== requested_url`,
+  record the final URL with `container_replace_url(w, tab, final_url)`:
+  - **Fresh navigation (`Navigate`):** `container_commit`, then
+    `container_replace_url(w, tab, final_url)` if redirected.
+  - **Reload (`Reload`):** `container_commit`, then
+    `container_replace_url(w, tab, final_url)` if redirected (preserves history
+    length and forward entries).
+  - **History traversal (`Back` / `Forward`):** `container_replace_url(w, tab, final_url)`
+    if redirected (no `container_commit`).
+  - **Post-restore `Active` load:** `container_replace_url(w, tab, final_url)`
+    if redirected (no `container_commit`).
+  `ReplaceUrl` is valid only in `Active` (it returns `unexpected_event` while
+  `Loading` or `Empty`) and updates only `entries[cursor].url` without touching
+  title, favicon, cursor, or forward entries.
 - **Title and favicon attribution:** Forward `container_set_title` /
   `container_set_favicon` only if the callback's `(generation, attempt_id)`
   matches the tab's current pending load (in `Loading`) or current committed
@@ -132,6 +147,12 @@ load-attempt correlation**:
     a history traversal load finishes, and do **not** send `container_fail` if
     it fails — the entry remains at the moved cursor in `Active`, and the host
     owns error presentation or recovery (e.g. `container_reload`).
+  - **`stop` limitation during `Back` / `Forward` (ADR-029):** Because `Back`
+    and `Forward` stay in `Active` with `pending == null`, `container_stop`
+    returns `unexpected_event` while a history traversal load is in flight.
+    This stays unsupported in `0.1`. Host-side workaround: abort the host's
+    own network/engine request and drop its late callbacks; the core continues
+    to show the tab as `Active` at the moved cursor.
 
 ### Wiring engine callbacks
 
@@ -139,9 +160,10 @@ load-attempt correlation**:
 |---|---|---|
 | Address-bar navigation | Assign new `pending` attempt on `start_load` | `container_new_tab` / `container_navigate` |
 | History traversal | Assign new `history` attempt on `start_load` | `container_back` / `container_forward` |
-| Pending load finished | Matches active `pending` `(generation, attempt_id)` | `container_commit` |
+| Pending load finished | Matches active `pending` `(generation, attempt_id)` | `container_commit`, then `container_replace_url` if redirected |
 | Pending load failed | Matches active `pending` `(generation, attempt_id)` | `container_fail` |
-| History load finished/failed | Matches active `history` `(generation, attempt_id)` | *(none — core stays `Active`; host renders page or error)* |
+| History / restore load finished | Matches active `history`/`restore` `(generation, attempt_id)` | `container_replace_url` if redirected (no `container_commit`) |
+| History / restore load failed | Matches active `history`/`restore` `(generation, attempt_id)` | *(none — core stays `Active`; host renders error)* |
 | Load cancelled (user/agent stop) | Clear active attempt, cancel engine | `container_stop` |
 | Page `<title>` parsed | Matches active `pending` or current committed document | `container_set_title` |
 | Favicon known | Matches active `pending` or current committed document | `container_set_favicon` |

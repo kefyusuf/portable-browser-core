@@ -5,53 +5,6 @@ import { renderPageView } from './shared/render.mjs';
 
 const WINDOW_ID = 1;
 
-function unescapeSessionField(value) {
-  let out = '';
-  for (let i = 0; i < value.length; i++) {
-    if (value[i] !== '\\') {
-      out += value[i];
-      continue;
-    }
-    i += 1;
-    const ch = value[i];
-    if (ch === '\\') out += '\\';
-    else if (ch === 't') out += '\t';
-    else if (ch === 'r') out += '\r';
-    else if (ch === 'n') out += '\n';
-    else if (ch === '~') out += '~';
-  }
-  return out;
-}
-
-function parseEntryUrl(field) {
-  for (let i = 0; i < field.length; i++) {
-    if (field[i] === '\\') {
-      i += 1;
-      continue;
-    }
-    if (field[i] === '~') {
-      return unescapeSessionField(field.slice(0, i));
-    }
-  }
-  return unescapeSessionField(field);
-}
-
-// Workaround: JS snapshot omits history URLs and cursor, so read them from
-// container_session_text() per docs/session-format.md.
-function parseHistoryMap(sessionText) {
-  const lines = sessionText.split('\n');
-  if (lines[lines.length - 1] === '') lines.pop();
-  const map = new Map();
-  for (let i = 2; i < lines.length; i++) {
-    const fields = lines[i].split('\t');
-    const id = Number(fields[1]);
-    const cursor = fields[2] === '-' ? null : Number(fields[2]);
-    const history = fields.slice(4).map(parseEntryUrl);
-    map.set(id, { cursor, history });
-  }
-  return map;
-}
-
 function sanitizeTitle(raw) {
   if (typeof raw !== 'string') return null;
   // Workaround: browser-core rejects ASCII control bytes in SetTitle (ADR-009/022).
@@ -97,10 +50,10 @@ export function createHost(options = {}) {
     }
   }
 
-  function startFetch(tabId, url, kind) {
+  function startFetch(tabId, url, isPending) {
     cancelLoad(tabId);
     const controller = new AbortController();
-    const attempt = { generation, attemptId: nextAttemptId++, controller, kind };
+    const attempt = { generation, attemptId: nextAttemptId++, controller };
     inFlight.set(tabId, attempt);
 
     return guardedFetch(url, { ...fetchOpts, signal: controller.signal }).then((res) => {
@@ -115,7 +68,7 @@ export function createHost(options = {}) {
       inFlight.delete(tabId);
 
       if (!res.ok) {
-        if (kind === 'fresh' || kind === 'reload') {
+        if (isPending) {
           binding.container_fail(WINDOW_ID, tabId);
         }
         lastErrors.set(tabId, res.error);
@@ -125,28 +78,14 @@ export function createHost(options = {}) {
       const page = extractPage(res.body, res.contentType, res.finalUrl);
       const title = sanitizeTitle(page.title);
 
-      if (kind === 'fresh') {
-        // Workaround: Commit takes no finalUrl; overwrite pending target on redirect.
-        if (res.finalUrl !== url) {
-          binding.container_navigate(WINDOW_ID, tabId, res.finalUrl);
-        }
-        if (title !== null) {
-          binding.container_set_title(WINDOW_ID, tabId, title);
-        }
+      if (isPending) {
         binding.container_commit(WINDOW_ID, tabId);
-      } else if (kind === 'reload') {
-        // Core gap: calling container_navigate on a redirected reload would
-        // convert Reload into Fresh, appending a duplicate entry and dropping
-        // forward history. Calling container_commit preserves history length
-        // but cannot update entries[cursor].url in-place.
-        if (title !== null) {
-          binding.container_set_title(WINDOW_ID, tabId, title);
-        }
-        binding.container_commit(WINDOW_ID, tabId);
-      } else if (kind === 'history' || kind === 'restore') {
-        if (title !== null) {
-          binding.container_set_title(WINDOW_ID, tabId, title);
-        }
+      }
+      if (res.finalUrl !== url) {
+        binding.container_replace_url(WINDOW_ID, tabId, res.finalUrl);
+      }
+      if (title !== null) {
+        binding.container_set_title(WINDOW_ID, tabId, title);
       }
 
       pages.set(tabId, page);
@@ -169,7 +108,7 @@ export function createHost(options = {}) {
 
     const snap = binding.container_new_tab(WINDOW_ID, classified.url);
     const tabId = snap.windows[0].container.activeTabId;
-    const done = startFetch(tabId, snap.effect.url, 'fresh');
+    const done = startFetch(tabId, snap.effect.url, true);
     return { ok: true, tabId, done };
   }
 
@@ -182,7 +121,7 @@ export function createHost(options = {}) {
     if (snap.noop !== null) {
       return { ok: false, error: snap.noop, done: Promise.resolve({ ok: false, error: snap.noop }) };
     }
-    const done = startFetch(tabId, snap.effect.url, 'fresh');
+    const done = startFetch(tabId, snap.effect.url, true);
     return { ok: true, done };
   }
 
@@ -207,7 +146,7 @@ export function createHost(options = {}) {
       return { ok: false, error: snap.noop, done: Promise.resolve({ ok: false, error: snap.noop }) };
     }
     pages.delete(tabId);
-    const done = startFetch(tabId, snap.effect.url, 'history');
+    const done = startFetch(tabId, snap.effect.url, false);
     return { ok: true, done };
   }
 
@@ -216,7 +155,7 @@ export function createHost(options = {}) {
     if (snap.noop !== null) {
       return { ok: false, error: snap.noop, done: Promise.resolve({ ok: false, error: snap.noop }) };
     }
-    const done = startFetch(tabId, snap.effect.url, 'reload');
+    const done = startFetch(tabId, snap.effect.url, true);
     return { ok: true, done };
   }
 
@@ -273,20 +212,16 @@ export function createHost(options = {}) {
     for (const tab of snap.windows[0].container.tabs) {
       if (tab.phase === 'loading') {
         if (resumePending) {
-          const isReload = binding
-            .container_session_text(WINDOW_ID)
-            .split('\n')
-            .some((l) => l.startsWith(`tab\t${tab.id}\t`) && l.split('\t')[3] === 'reload');
-          loads.push(startFetch(tab.id, tab.pendingUrl, isReload ? 'reload' : 'fresh'));
+          loads.push(startFetch(tab.id, tab.pendingUrl, true));
         } else {
           const settled = binding.container_stop(WINDOW_ID, tab.id);
           const settledTab = settled.windows[0].container.tabs.find((t) => t.id === tab.id);
           if (settledTab && settledTab.phase === 'active' && settledTab.currentUrl) {
-            loads.push(startFetch(tab.id, settledTab.currentUrl, 'restore'));
+            loads.push(startFetch(tab.id, settledTab.currentUrl, false));
           }
         }
       } else if (tab.phase === 'active' && tab.currentUrl) {
-        loads.push(startFetch(tab.id, tab.currentUrl, 'restore'));
+        loads.push(startFetch(tab.id, tab.currentUrl, false));
       }
     }
     return {
@@ -306,11 +241,10 @@ export function createHost(options = {}) {
   function state() {
     const snap = binding.snapshot();
     const container = snap.windows[0].container;
-    const historyMap = parseHistoryMap(binding.container_session_text(WINDOW_ID));
     return {
       activeTabId: container.activeTabId,
       tabs: container.tabs.map((tab) => {
-        const hist = historyMap.get(tab.id) || { cursor: null, history: [] };
+        const hist = binding.container_history(WINDOW_ID, tab.id);
         return {
           id: tab.id,
           isActive: tab.isActive,
@@ -318,7 +252,7 @@ export function createHost(options = {}) {
           currentUrl: tab.currentUrl,
           pendingUrl: tab.pendingUrl,
           title: tab.title,
-          history: hist.history,
+          history: hist.entries.map((e) => e.url),
           cursor: hist.cursor,
           canBack: tab.canBack,
           canForward: tab.canForward,

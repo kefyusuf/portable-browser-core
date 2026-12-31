@@ -1,6 +1,6 @@
 # ADR-005 — M2 tab state machine
 
-**Status:** Accepted and merged 2026-10-25 (PR #2, accepted head `fb1a22c`, CI run 40242531414). Semantics acceptance was recorded before implementation; see the M2 milestone for the evidence index.
+**Status:** Accepted and merged 2026-10-25 (PR #2, accepted head `fb1a22c`, CI run 40242531414). Semantics acceptance was recorded before implementation; see the M2 milestone for the evidence index. Qualified by [ADR-026](ADR-026-host-lifecycle-correlation.md); amended by [ADR-029](ADR-029-replace-url-history-query-and-u32-guard.md) (adds `TabEvent::ReplaceUrl`).
 
 ## Context
 

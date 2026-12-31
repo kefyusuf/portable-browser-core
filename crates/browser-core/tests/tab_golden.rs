@@ -132,6 +132,10 @@ fn tab_golden_matrix() {
             "reload" => TabEvent::Reload,
             "set_title" => TabEvent::SetTitle(expected_option(arg).map(str::to_owned)),
             "set_favicon" => TabEvent::SetFavicon(expected_option(arg).map(str::to_owned)),
+            "replace_url" => {
+                assert_ne!(arg, "-", "replace_url needs an arg at row {}", index + 1);
+                TabEvent::ReplaceUrl(arg.to_owned())
+            }
             other => panic!("unknown event {other:?} at row {}", index + 1),
         };
 
@@ -142,8 +146,8 @@ fn tab_golden_matrix() {
         checked += 1;
     }
 
-    assert_eq!(scenario_count, 13, "M2 fixture scenario count drift");
-    assert_eq!(checked, 79, "M2 fixture row count drift");
+    assert_eq!(scenario_count, 14, "M2 fixture scenario count drift");
+    assert_eq!(checked, 94, "M2 fixture row count drift");
 }
 
 #[test]
@@ -207,4 +211,39 @@ fn from_snapshot_rejects_entries_without_cursor() {
     })
     .expect_err("non-empty entries with cursor: None must be rejected");
     assert_eq!(err, SnapshotError);
+}
+
+#[test]
+fn replace_url_accepts_unparsed_strings_and_preserves_history_shape() {
+    let mut machine = TabMachine::new();
+    machine.handle(TabEvent::Navigate("https://a.test/".into()));
+    machine.handle(TabEvent::SetTitle(Some("A".into())));
+    machine.handle(TabEvent::SetFavicon(Some("https://a.test/f.ico".into())));
+    machine.handle(TabEvent::Commit);
+    machine.handle(TabEvent::Navigate("https://b.test/".into()));
+    machine.handle(TabEvent::Commit);
+    machine.handle(TabEvent::Back);
+
+    let outcome = machine.handle(TabEvent::ReplaceUrl("not a url".into()));
+    assert_eq!(outcome.noop, None);
+    assert_eq!(outcome.effect, TabEffect::None);
+    assert_eq!(outcome.state.current_url.as_deref(), Some("not a url"));
+    assert_eq!(outcome.state.title.as_deref(), Some("A"));
+    assert_eq!(
+        outcome.state.favicon.as_deref(),
+        Some("https://a.test/f.ico")
+    );
+    assert!(!outcome.state.can_back);
+    assert!(outcome.state.can_forward);
+
+    let history = machine.history();
+    assert_eq!(history.cursor, Some(0));
+    assert_eq!(history.entries.len(), 2);
+    assert_eq!(history.entries[0].url, "not a url");
+    assert_eq!(history.entries[0].title.as_deref(), Some("A"));
+    assert_eq!(
+        history.entries[0].favicon.as_deref(),
+        Some("https://a.test/f.ico")
+    );
+    assert_eq!(history.entries[1].url, "https://b.test/");
 }

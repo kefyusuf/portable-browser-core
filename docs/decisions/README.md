@@ -1,12 +1,12 @@
 # Architecture Decision Records (ADRs)
 
 Every semantic or tooling policy in `portable-browser-core` is recorded here
-before or alongside implementation. Next available number: **`ADR-029`**.
+before or alongside implementation. Next available number: **`ADR-030`**.
 
 | ADR | Title | Status | Scope / Relationships |
 |---|---|---|---|
 | [ADR-004](ADR-004-navigation-resolution-policy.md) | M1 navigation resolution | Accepted | Frozen core boundary (no I/O, no OS APIs); amended by ADR-027 |
-| [ADR-005](ADR-005-tab-state-machine.md) | M2 tab state machine | Accepted | Per-tab lifecycle & history; async host correlation qualified by ADR-026 |
+| [ADR-005](ADR-005-tab-state-machine.md) | M2 tab state machine | Accepted | Per-tab lifecycle & history; qualified by ADR-026, amended by ADR-029 |
 | [ADR-006](ADR-006-tab-container.md) | M3 tab container | Accepted | Ordered tab strip, sequential 1-based IDs, close-activation policy |
 | [ADR-007](ADR-007-tab-reordering.md) | M4 tab reordering | Accepted | `MoveTab` — identity separated from strip position |
 | [ADR-008](ADR-008-tab-titles.md) | M5 host-reported tab titles | Superseded | Superseded by ADR-014 (per-history-entry titles) |
@@ -26,7 +26,8 @@ before or alongside implementation. Next available number: **`ADR-029`**.
 | [ADR-022](ADR-022-empty-title-ruling.md) | M22 empty title and favicon ≡ absent | Accepted | Empty title/favicon rejected as reasoned no-ops; legacy empty `t:` reads as `None` |
 | [ADR-023](ADR-023-container-and-snapshot-invariants.md) | Container routing & parser/snapshot invariants | Accepted | Closes `ContainerEvent::Tab` bypass, rejects 0 IDs & cursorless entries, adds `IdSpaceExhausted` |
 | [ADR-024](ADR-024-observation-hardening.md) | Observation action accuracy, escaping & active tab | Accepted | Amends ADR-019: gates `back`/`forward` on `Active`, escapes control chars, adds `[active]` tab marker; amended by ADR-028 |
-| [ADR-025](ADR-025-wasm-bridge-contract.md) | WASM bridge error contract, `move_window` & `u32` bounds | Accepted | Refines ADR-011/016/018: session methods throw JS `Error`, adds `move_window`, enforces `u32` bounds on import |
-| [ADR-026](ADR-026-host-lifecycle-correlation.md) | Host-owned lifecycle correlation & async conformance | Accepted | Qualifies ADR-005/009: host `(generation, attempt_id)` correlation, history traversal vs pending loads, post-restore lifecycle |
+| [ADR-025](ADR-025-wasm-bridge-contract.md) | WASM bridge error contract, `move_window` & `u32` bounds | Accepted | Refines ADR-011/016/018: session methods throw JS `Error`, adds `move_window`, enforces `u32` bounds on import; amended by ADR-029 |
+| [ADR-026](ADR-026-host-lifecycle-correlation.md) | Host-owned lifecycle correlation & async conformance | Accepted | Qualifies ADR-005/009: host `(generation, attempt_id)` correlation, history traversal vs pending loads, post-restore lifecycle; amended by ADR-029 |
 | [ADR-027](ADR-027-navigation-edge-cases.md) | Navigation classification edge-case rulings | Accepted | Amends ADR-004: bare IPv6, multi-word prose colons, outer ASCII control bytes, bare IDN policy |
 | [ADR-028](ADR-028-agent-owned-observation-actions.md) | Agent-owned actions only in `observe_text()` | Accepted | Amends ADR-019/024: excludes host reports (`commit`, `fail`, `set_title`, `set_favicon`) from `actions=` |
+| [ADR-029](ADR-029-replace-url-history-query-and-u32-guard.md) | `ReplaceUrl`, history query & `u32` allocation guard | Accepted | Amends ADR-005/025/026: adds `TabEvent::ReplaceUrl`, `container_history`, and per-counter `u32` allocation guard |

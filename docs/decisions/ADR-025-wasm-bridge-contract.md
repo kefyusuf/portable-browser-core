@@ -1,6 +1,6 @@
 # ADR-025 — WASM bridge error contract, `move_window` parity, and `u32` ID boundary
 
-**Status:** Accepted (issue #31, refining ADR-011, ADR-016, ADR-018).
+**Status:** Accepted (issue #31, refining ADR-011, ADR-016, ADR-018). Amended by [ADR-029](ADR-029-replace-url-history-query-and-u32-guard.md) (adds `container_history` query and per-counter `u32` allocation guard).
 
 ## Context
 

@@ -401,5 +401,78 @@ for (const { name, createHost, modulePath } of hosts) {
         }
       }
     });
+
+    test('text/plain pages with VT, FF, FS, GS, RS, and NEL cannot break untrusted boundary', async () => {
+      const host = createHost({ allowedOrigins: [fixtures.origin] });
+      const t = host.openTab(`${fixtures.origin}/hostile-plain-controls`);
+      assert.equal((await t.done).ok, true);
+
+      const obs = host.observe();
+      const allLines = obs.split(/\r\n|[\r\n\u000B\u000C\u001C-\u001E\u0085\u2028\u2029]/);
+      const beginIndices = allLines
+        .map((l, i) => (l === '--- BEGIN UNTRUSTED PAGE CONTENT ---' ? i : -1))
+        .filter((i) => i !== -1);
+      const endIndices = allLines
+        .map((l, i) => (l === '--- END UNTRUSTED PAGE CONTENT ---' ? i : -1))
+        .filter((i) => i !== -1);
+
+      assert.equal(beginIndices.length, 1);
+      assert.equal(endIndices.length, 1);
+      const innerLines = allLines.slice(beginIndices[0] + 1, endIndices[0]);
+      assert.equal(innerLines.length, 7);
+      for (const line of innerLines) {
+        assert.ok(
+          line.startsWith('| '),
+          `control-separated line must be prefixed: ${JSON.stringify(line)}`
+        );
+        assert.notEqual(line, '--- END UNTRUSTED PAGE CONTENT ---');
+      }
+    });
+
+    test('records final URL in-place on redirected reload, back, and forward without disturbing history', async () => {
+      const host = createHost({ allowedOrigins: [fixtures.origin] });
+      const t = host.openTab(`${fixtures.origin}/a`);
+      assert.equal((await t.done).ok, true);
+      assert.equal((await host.navigate(t.tabId, `${fixtures.origin}/b`).done).ok, true);
+      assert.equal((await host.back(t.tabId).done).ok, true);
+      // History is [/a, /b], cursor 0.
+
+      try {
+        // 1. Redirected reload at cursor 0 -> /c (preserves forward entry /b).
+        fixtures.setRedirect('/a', '/c');
+        const reloadRes = host.reload(t.tabId);
+        assert.equal(reloadRes.ok, true);
+        assert.equal((await reloadRes.done).ok, true);
+        let tab = host.state().tabs[0];
+        assert.equal(tab.currentUrl, `${fixtures.origin}/c`);
+        assert.deepEqual(tab.history, [`${fixtures.origin}/c`, `${fixtures.origin}/b`]);
+        assert.equal(tab.cursor, 0);
+        assert.equal(tab.canForward, true);
+
+        // 2. Redirected forward at cursor 1 (/b -> /a) updates cursor 1 in-place.
+        fixtures.clearRedirects();
+        fixtures.setRedirect('/b', '/a');
+        const fwdRes = host.forward(t.tabId);
+        assert.equal(fwdRes.ok, true);
+        assert.equal((await fwdRes.done).ok, true);
+        tab = host.state().tabs[0];
+        assert.equal(tab.currentUrl, `${fixtures.origin}/a`);
+        assert.deepEqual(tab.history, [`${fixtures.origin}/c`, `${fixtures.origin}/a`]);
+        assert.equal(tab.cursor, 1);
+
+        // 3. Redirected back at cursor 0 (/c -> /b) updates cursor 0 in-place.
+        fixtures.clearRedirects();
+        fixtures.setRedirect('/c', '/b');
+        const backRes = host.back(t.tabId);
+        assert.equal(backRes.ok, true);
+        assert.equal((await backRes.done).ok, true);
+        tab = host.state().tabs[0];
+        assert.equal(tab.currentUrl, `${fixtures.origin}/b`);
+        assert.deepEqual(tab.history, [`${fixtures.origin}/b`, `${fixtures.origin}/a`]);
+        assert.equal(tab.cursor, 0);
+      } finally {
+        fixtures.clearRedirects();
+      }
+    });
   });
 }

@@ -137,3 +137,28 @@ Applying the provisional guide as written (*"the core has earned a release if it
 3. **Download size & packaging friction:** `portable-browser-core` adds ~398 KB (`pkg/nodejs/`, 379 KB `.wasm`) / ~1.17 MB (full 3-target `pkg/`) and currently requires manual pinned `wasm-bindgen-cli 0.2.129` assembly.
 
 Fixing the `u32::MAX` bridge check (Finding c) and closing the `CommitUrl`/`ReplaceCurrent` and `TabSummary` history/cursor gaps before publishing `0.1` would eliminate most of these caveats for HTTP-only JS consumers.
+
+---
+
+## After #56 (2026-12-31)
+
+Issue #56 ([ADR-029](../decisions/ADR-029-replace-url-history-query-and-u32-guard.md)) added `TabEvent::ReplaceUrl(String)` / `container_replace_url`, read-only `container_history(window, tab)`, and per-counter `u32` allocation guards on `new_window` and `container_new_tab`, and tightened `shared/render.mjs` to also split VT, FF, FS, GS, RS, and NEL (`U+000B`, `U+000C`, `U+001C`–`U+001E`, `U+0085`).
+
+### Updated Comparison (Same Counting Method)
+
+| Measure | Core (`core-host.mjs`) | Plain (`plain-host.mjs`) | Delta vs. #54 |
+|---|---|---|---|
+| Version-specific lines (no blanks, comments, shared code, or tests) | **249** (-51.0% vs. plain) | **508** | Core `-56` LOC (`305 → 249`); Plain `+1` LOC (`507 → 508`) |
+| Workarounds needed | **2** | **0** | Core `-3` workarounds (`5 → 2`) |
+| Shared behavior suite (`test/behavior.test.mjs`) | **12/12 passed** | **12/12 passed** | Added redirected reload/back/forward + VT/FF/FS/GS/RS/NEL tests |
+| Seeded random comparison (`test/random-compare.test.mjs`, 1,200 sequences) | **1,200/1,200 exact matches** (~1.9 s) | **1,200/1,200 exact matches** | Redirect-gap exception removed; zero divergences |
+
+### Workarounds Removed vs. Remaining in `core-host.mjs`
+- **Removed (3):**
+  1. Session-text v2 parsing (`parseHistoryMap` / `unescapeSessionField` / `parseEntryUrl`) — replaced by `binding.container_history(WINDOW_ID, tab.id)`.
+  2. Fresh-navigation redirect workaround (`container_navigate` before `container_commit`) and the redirected-`reload` core gap — replaced uniformly by `container_commit` (when pending) followed by `container_replace_url(WINDOW_ID, tabId, res.finalUrl)` when redirected (covering fresh, reload, back/forward, and post-restore loads).
+  3. Session-text inspection on `restoreSession({ resumePending: true })` to distinguish `reload` from `fresh` — no longer needed because both pending kinds follow the same `commit` + conditional `replace_url` path.
+- **Remaining (2):**
+  1. Pre-sanitizing HTML `<title>` ASCII control bytes before `container_set_title` (ADR-009/022).
+  2. External `pages` and `lastErrors` maps keyed by `tabId` (core intentionally stores only URL/title/favicon/phase).
+- **Still intentionally out of scope for 0.1:** `stop()` during in-flight `back()`/`forward()` loads remains `unexpected_event` per ADR-005/ADR-029; hosts abort their own request while the core stays `Active`.

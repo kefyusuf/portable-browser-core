@@ -29,7 +29,7 @@ See also [AGENTS.md](AGENTS.md) for the condensed agent/automation guide.
    (`docs/milestones/M<N>-*.md`).
 2. **ADR before semantics.** If a change alters accepted semantics, propose
    an ADR under `docs/decisions/` first (see the
-   [ADR index](docs/decisions/README.md); numbering continues from ADR-029).
+   [ADR index](docs/decisions/README.md); numbering continues from ADR-030).
    Documentation- or packaging-hygiene-only changes record
    "no ADR — no semantics" in the changelog entry instead.
 3. **Branch and PR.** Branches are named `<type>/<issue-number>-<slug>` (or

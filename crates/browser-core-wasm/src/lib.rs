@@ -2,9 +2,10 @@
 //!
 //! Every decision stays in `browser-core`; this crate only converts types.
 //! Event methods are total: invalid events return `{ noop }` results and never
-//! throw. Session boundary methods (`container_session_text`,
-//! `container_set_session_text`, `workspace_set_session_text`) throw a JS
-//! `Error` carrying a stable error code message on failure (ADR-025).
+//! throw. Query and session boundary methods (`container_history`,
+//! `container_session_text`, `container_set_session_text`,
+//! `workspace_set_session_text`) throw a JS `Error` carrying a stable error
+//! code message on failure (ADR-025, ADR-029).
 //! Returned URLs and `start_load` effects are requests, never authorizations:
 //! the JS host owns DNS, fetches, redirects, and execution.
 
@@ -51,6 +52,17 @@ export interface WorkspaceSnapshot {
   windows: WindowSummary[];
   effect: TabEffect;
   noop: string | null;
+}
+
+export interface TabHistoryEntry {
+  url: string;
+  title: string | null;
+  favicon: string | null;
+}
+
+export interface TabHistory {
+  entries: TabHistoryEntry[];
+  cursor: number | null;
 }
 "#;
 
@@ -159,6 +171,25 @@ fn workspace_snapshot(
     obj.into()
 }
 
+fn tab_history_object(history: &browser_core::TabHistory) -> JsValue {
+    let obj = Object::new();
+    let entries = Array::new();
+    for entry in &history.entries {
+        let entry_obj = Object::new();
+        let _ = Reflect::set(&entry_obj, &"url".into(), &entry.url.as_str().into());
+        set_optional_string(&entry_obj, "title", entry.title.as_deref());
+        set_optional_string(&entry_obj, "favicon", entry.favicon.as_deref());
+        entries.push(&entry_obj);
+    }
+    let _ = Reflect::set(&obj, &"entries".into(), &entries.into());
+    let cursor = match history.cursor {
+        Some(cursor) => JsValue::from_f64(cursor as f64),
+        None => JsValue::NULL,
+    };
+    let _ = Reflect::set(&obj, &"cursor".into(), &cursor);
+    obj.into()
+}
+
 /// The classification of one address-bar input, mirroring M1 exactly.
 #[wasm_bindgen]
 pub struct JsDecision {
@@ -241,8 +272,15 @@ impl WorkspaceBinding {
     }
 
     /// Opens a new empty window at the end of the strip and activates it.
+    ///
+    /// Returns `noop: "id_space_exhausted"` without mutating state if the
+    /// workspace's `next_id` counter is at or above `u32::MAX` (ADR-029).
     #[wasm_bindgen(unchecked_return_type = "WorkspaceSnapshot")]
     pub fn new_window(&mut self) -> JsValue {
+        if self.workspace.next_id() >= u64::from(u32::MAX) {
+            let view = self.workspace.state();
+            return workspace_snapshot(&view, &TabEffect::None, Some("id_space_exhausted"));
+        }
         self.handle(WorkspaceEvent::NewWindow)
     }
 
@@ -267,8 +305,18 @@ impl WorkspaceBinding {
 
     /// Appends a new tab to `window`, activates it, and optionally starts
     /// navigating it to `initial`.
+    ///
+    /// Returns `noop: "id_space_exhausted"` without mutating state if that
+    /// window's container `next_id` counter is at or above `u32::MAX`
+    /// (ADR-029). Unknown windows still report `noop: "unknown_window"`.
     #[wasm_bindgen(unchecked_return_type = "WorkspaceSnapshot")]
     pub fn container_new_tab(&mut self, window: u32, initial: Option<String>) -> JsValue {
+        if let Some(next_id) = self.workspace.container_next_id(u64::from(window)) {
+            if next_id >= u64::from(u32::MAX) {
+                let view = self.workspace.state();
+                return workspace_snapshot(&view, &TabEffect::None, Some("id_space_exhausted"));
+            }
+        }
         self.route(u64::from(window), ContainerEvent::NewTab(initial))
     }
 
@@ -377,6 +425,32 @@ impl WorkspaceBinding {
             u64::from(window),
             ContainerEvent::SetFavicon(u64::from(tab), favicon),
         )
+    }
+
+    /// Replaces only the URL of the current committed entry for `tab` inside
+    /// `window` (for example after a redirect, ADR-029). Valid only in `Active`.
+    #[wasm_bindgen(unchecked_return_type = "WorkspaceSnapshot")]
+    pub fn container_replace_url(&mut self, window: u32, tab: u32, url: &str) -> JsValue {
+        self.route(
+            u64::from(window),
+            ContainerEvent::Tab(u64::from(tab), TabEvent::ReplaceUrl(url.to_owned())),
+        )
+    }
+
+    /// Read-only view of `tab`'s committed history (oldest first) and cursor
+    /// (ADR-029).
+    ///
+    /// Throws a JS `Error` with message `"unknown_window"` or `"unknown_tab"`
+    /// when the addressed window or tab does not exist.
+    #[wasm_bindgen(unchecked_return_type = "TabHistory")]
+    pub fn container_history(&self, window: u32, tab: u32) -> Result<JsValue, JsValue> {
+        match self
+            .workspace
+            .tab_history(u64::from(window), u64::from(tab))
+        {
+            Ok(history) => Ok(tab_history_object(&history)),
+            Err(error) => Err(js_error(error.as_str())),
+        }
     }
 
     /// The M6 session text of the addressed window's container.
