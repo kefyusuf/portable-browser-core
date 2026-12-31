@@ -101,19 +101,41 @@ async function runScenario1(cdp, baseUrl) {
   }
 
   // --- 1B-events-only: Can the host classify same-document navigations from CDP events alone
-  //     (needsChromiumHistory = false), without reading Page.getNavigationHistory? ---
+  //     (needsChromiumHistory = false), without reading Page.getNavigationHistory?
+  //     Captures BOTH Page.navigatedWithinDocument AND Page.frameStartedNavigating. ---
   const eventsOnlyHost = new CdpAdr026Host(cdp);
   const eventsOnlyPayloads = [];
   try {
     const w = eventsOnlyHost.newWindow();
-    const { tabId, sessionId, loadPromise } = await eventsOnlyHost.newTab(w, `${baseUrl}/spa`);
+    const { tabId, sessionId, mainFrameId, loadPromise } = await eventsOnlyHost.newTab(
+      w,
+      `${baseUrl}/spa`
+    );
     await loadPromise;
 
     const captureWithinDoc = async (opName, fn) => {
-      const evPromise = cdp.waitForEvent('Page.navigatedWithinDocument', () => true, sessionId, 5000);
-      await fn();
-      const msg = await evPromise;
-      eventsOnlyPayloads.push({ op: opName, eventParams: msg.params });
+      const startedNavEvents = [];
+      const offStarted = cdp.onEvent((msg) => {
+        if (
+          msg.sessionId === sessionId &&
+          msg.method === 'Page.frameStartedNavigating' &&
+          msg.params.frameId === mainFrameId
+        ) {
+          startedNavEvents.push(msg.params);
+        }
+      });
+      try {
+        const evPromise = cdp.waitForEvent('Page.navigatedWithinDocument', () => true, sessionId, 5000);
+        await fn();
+        const msg = await evPromise;
+        eventsOnlyPayloads.push({
+          op: opName,
+          navigatedWithinDocument: msg.params,
+          frameStartedNavigating: startedNavEvents,
+        });
+      } finally {
+        offStarted();
+      }
     };
 
     await captureWithinDoc('pushState(/spa/step-2)', () =>
@@ -334,14 +356,275 @@ async function runScenario1(cdp, baseUrl) {
     await capHost.closeAllTargets();
   }
 
+  // --- 1F-navigation-api: Observe same-document changes through the Navigation API
+  //     (`navigation` "currententrychange" using navigationType, from.index, currentEntry.index)
+  //     delivered via Runtime.addBinding + Page.addScriptToEvaluateOnNewDocument, WITHOUT
+  //     calling Page.getNavigationHistory to choose core events.
+  //     Tests: (a) isolated world vs main world, (b) page-script forgery resistance,
+  //     (c) driving core on push/back/forward/go(-2)/push-after-back/fragment/replace,
+  //     (d) limits on cross-document navigation and location.replace(). ---
+  const navApiResult = await (async () => {
+    const navScript = `(() => {
+      if (typeof navigation !== 'undefined' && typeof __pbcNavReport === 'function') {
+        navigation.addEventListener('currententrychange', (e) => {
+          __pbcNavReport(JSON.stringify({
+            navigationType: e.navigationType,
+            fromIndex: e.from ? e.from.index : null,
+            fromUrl: e.from ? e.from.url : null,
+            toIndex: navigation.currentEntry ? navigation.currentEntry.index : null,
+            toUrl: navigation.currentEntry ? navigation.currentEntry.url : null,
+            isTrusted: e.isTrusted,
+          }));
+        });
+      }
+    })();`;
+
+    const setupNavApiTab = async (host, w, useIsolatedWorld) => {
+      const { targetId } = await cdp.send('Target.createTarget', { url: 'about:blank' });
+      const { sessionId } = await cdp.send('Target.attachToTarget', {
+        targetId,
+        flatten: true,
+      });
+      await cdp.send('Page.enable', {}, sessionId);
+      await cdp.send('Runtime.enable', {}, sessionId);
+
+      const bindingParams = useIsolatedWorld
+        ? { name: '__pbcNavReport', executionContextName: 'pbc-isolated' }
+        : { name: '__pbcNavReport' };
+      await cdp.send('Runtime.addBinding', bindingParams, sessionId);
+
+      const scriptParams = useIsolatedWorld
+        ? { source: navScript, worldName: 'pbc-isolated' }
+        : { source: navScript };
+      await cdp.send('Page.addScriptToEvaluateOnNewDocument', scriptParams, sessionId);
+
+      const { frameTree } = await cdp.send('Page.getFrameTree', {}, sessionId);
+      const mainFrameId = frameTree.frame.id;
+      const snap = host.binding.container_new_tab(w, `${baseUrl}/spa`);
+      const tabId = snap.windows.find((win) => win.id === w).container.activeTabId;
+      host.tabs.set(host.key(w, tabId), { targetId, sessionId, mainFrameId });
+      await host._executePendingNavigate(w, tabId, snap.effect.url);
+      return { tabId, targetId, sessionId, mainFrameId };
+    };
+
+    // 1F-i: Isolated world test (does it work + can page script forge it?)
+    const isoHost = new CdpAdr026Host(cdp);
+    const isoSteps = [];
+    let isoForgeryTest = null;
+    let isoCrossDocTest = null;
+    let isoLocationReplaceTest = null;
+    try {
+      const w = isoHost.newWindow();
+      const { tabId, sessionId, mainFrameId } = await setupNavApiTab(isoHost, w, true);
+
+      const waitBinding = (timeoutMs = 3000) =>
+        cdp.waitForEvent(
+          'Runtime.bindingCalled',
+          (p) => p.name === '__pbcNavReport',
+          sessionId,
+          timeoutMs
+        );
+
+      const driveFromNavApi = (payload) => {
+        if (payload.navigationType === 'push') {
+          isoHost.binding.container_navigate(w, tabId, payload.toUrl);
+          isoHost.binding.container_commit(w, tabId);
+          return 'navigationType=push -> container_navigate + container_commit';
+        }
+        if (payload.navigationType === 'traverse') {
+          const delta = payload.toIndex - payload.fromIndex;
+          if (delta < 0) {
+            for (let i = 0; i < -delta; i++) isoHost.binding.container_back(w, tabId);
+            return `navigationType=traverse (delta=${delta}) -> ${-delta}x container_back (swallow StartLoad)`;
+          }
+          if (delta > 0) {
+            for (let i = 0; i < delta; i++) isoHost.binding.container_forward(w, tabId);
+            return `navigationType=traverse (delta=+${delta}) -> ${delta}x container_forward (swallow StartLoad)`;
+          }
+        }
+        if (payload.navigationType === 'replace') {
+          return 'navigationType=replace -> no ReplaceCurrent core event';
+        }
+        return `unhandled navigationType=${payload.navigationType}`;
+      };
+
+      const runNavApiStep = async (label, fn) => {
+        const bindingP = waitBinding(3000);
+        await fn();
+        const msg = await bindingP;
+        const payload = JSON.parse(msg.params.payload);
+        const action = driveFromNavApi(payload);
+        isoSteps.push(
+          await snapshotStep(label, isoHost.binding, cdp, w, tabId, sessionId, {
+            needsChromiumHistory: false,
+            navApiEvent: payload,
+            workaroundAction: action,
+          })
+        );
+      };
+
+      await runNavApiStep('pushState(/spa/nav-2)', () =>
+        evalInTab(cdp, sessionId, `history.pushState({}, '', '/spa/nav-2')`)
+      );
+      await runNavApiStep('pushState(/spa/nav-3)', () =>
+        evalInTab(cdp, sessionId, `history.pushState({}, '', '/spa/nav-3')`)
+      );
+      await runNavApiStep('history.back()', () => evalInTab(cdp, sessionId, `history.back()`));
+      await runNavApiStep('history.forward()', () => evalInTab(cdp, sessionId, `history.forward()`));
+      await runNavApiStep('history.go(-2)', () => evalInTab(cdp, sessionId, `history.go(-2)`));
+      await runNavApiStep('pushState after back (/spa/nav-branch)', () =>
+        evalInTab(cdp, sessionId, `history.pushState({}, '', '/spa/nav-branch')`)
+      );
+      await runNavApiStep('fragment link click (#sec2)', () =>
+        clickElementViaCdp(cdp, sessionId, '#frag-link')
+      );
+      await runNavApiStep('replaceState(/spa/nav-replaced)', () =>
+        evalInTab(cdp, sessionId, `history.replaceState({}, '', '/spa/nav-replaced')`)
+      );
+
+      // Forgery test in isolated world:
+      // 1) Can main-world script see or call window.__pbcNavReport?
+      // 2) Can main-world script dispatch a synthetic currententrychange event to trigger the isolated-world listener?
+      const forgedEvents = [];
+      const offForge = cdp.onEvent((msg) => {
+        if (msg.sessionId === sessionId && msg.method === 'Runtime.bindingCalled' && msg.params.name === '__pbcNavReport') {
+          forgedEvents.push(JSON.parse(msg.params.payload));
+        }
+      });
+      const bindingTypeInMainWorld = await evalInTab(cdp, sessionId, `typeof window.__pbcNavReport`);
+      const syntheticDispatchResult = await evalInTab(
+        cdp,
+        sessionId,
+        `(() => {
+          try {
+            const ev = new NavigationCurrentEntryChangeEvent('currententrychange', {
+              navigationType: 'push',
+              from: navigation.currentEntry,
+            });
+            navigation.dispatchEvent(ev);
+            return 'dispatched_NavigationCurrentEntryChangeEvent';
+          } catch (e) {
+            try {
+              navigation.dispatchEvent(new Event('currententrychange'));
+              return 'dispatched_generic_Event';
+            } catch (e2) {
+              return 'threw: ' + e2.message;
+            }
+          }
+        })()`
+      );
+      // Give any synchronous/microtask binding delivery a round-trip to arrive.
+      await evalInTab(cdp, sessionId, `Promise.resolve()`);
+      offForge();
+      isoForgeryTest = {
+        world: 'isolated (pbc-isolated)',
+        bindingTypeInMainWorld,
+        syntheticDispatchResult,
+        forgedBindingCallsReceived: forgedEvents,
+        pageCanCallBindingDirectly: bindingTypeInMainWorld === 'function',
+        pageCanForgeViaSyntheticEvent: forgedEvents.length > 0,
+      };
+
+      // Limit test 1: Cross-document navigation (location.href = '/page-b')
+      const crossDocEvents = [];
+      const crossDocStarted = [];
+      const offCross = cdp.onEvent((msg) => {
+        if (msg.sessionId !== sessionId) return;
+        if (msg.method === 'Runtime.bindingCalled' && msg.params.name === '__pbcNavReport') {
+          crossDocEvents.push(JSON.parse(msg.params.payload));
+        }
+        if (msg.method === 'Page.frameStartedNavigating' && msg.params.frameId === mainFrameId) {
+          crossDocStarted.push(msg.params);
+        }
+      });
+      const crossLoad = cdp.waitForEvent('Page.loadEventFired', () => true, sessionId, 10000);
+      await evalInTab(cdp, sessionId, `location.href = '/page-b'`);
+      await crossLoad;
+      offCross();
+      isoCrossDocTest = {
+        op: "cross-document location.href = '/page-b'",
+        currentEntryChangeFired: crossDocEvents.length > 0,
+        currentEntryChangeEvents: crossDocEvents,
+        frameStartedNavigating: crossDocStarted,
+        chromiumAfter: await readChromiumTabState(cdp, sessionId),
+      };
+
+      // Limit test 2: Cross-document location.replace('/page-c')
+      const replaceDocEvents = [];
+      const replaceDocStarted = [];
+      const offRep = cdp.onEvent((msg) => {
+        if (msg.sessionId !== sessionId) return;
+        if (msg.method === 'Runtime.bindingCalled' && msg.params.name === '__pbcNavReport') {
+          replaceDocEvents.push(JSON.parse(msg.params.payload));
+        }
+        if (msg.method === 'Page.frameStartedNavigating' && msg.params.frameId === mainFrameId) {
+          replaceDocStarted.push(msg.params);
+        }
+      });
+      const repLoad = cdp.waitForEvent('Page.loadEventFired', () => true, sessionId, 10000);
+      await evalInTab(cdp, sessionId, `location.replace('/page-c')`);
+      await repLoad;
+      offRep();
+      isoLocationReplaceTest = {
+        op: "cross-document location.replace('/page-c')",
+        currentEntryChangeFired: replaceDocEvents.length > 0,
+        currentEntryChangeEvents: replaceDocEvents,
+        frameStartedNavigating: replaceDocStarted,
+        chromiumAfter: await readChromiumTabState(cdp, sessionId),
+      };
+    } finally {
+      await isoHost.closeAllTargets();
+    }
+
+    // 1F-ii: Main-world forgery comparison (confirm main-world binding IS directly forgeable)
+    const mainHost = new CdpAdr026Host(cdp);
+    let mainForgeryTest = null;
+    try {
+      const w = mainHost.newWindow();
+      const { sessionId } = await setupNavApiTab(mainHost, w, false);
+      const forgedEvents = [];
+      const offForge = cdp.onEvent((msg) => {
+        if (msg.sessionId === sessionId && msg.method === 'Runtime.bindingCalled' && msg.params.name === '__pbcNavReport') {
+          forgedEvents.push(JSON.parse(msg.params.payload));
+        }
+      });
+      const bindingTypeInMainWorld = await evalInTab(cdp, sessionId, `typeof window.__pbcNavReport`);
+      await evalInTab(
+        cdp,
+        sessionId,
+        `window.__pbcNavReport(JSON.stringify({ forged: true, navigationType: 'push', toUrl: 'https://evil.example/' }))`
+      );
+      await evalInTab(cdp, sessionId, `Promise.resolve()`);
+      offForge();
+      mainForgeryTest = {
+        world: 'main',
+        bindingTypeInMainWorld,
+        forgedBindingCallsReceived: forgedEvents,
+        pageCanCallBindingDirectly: bindingTypeInMainWorld === 'function' && forgedEvents.length > 0,
+      };
+    } finally {
+      await mainHost.closeAllTargets();
+    }
+
+    return {
+      isolatedWorldWorked: isoSteps.length > 0,
+      steps: isoSteps,
+      isolatedWorldForgery: isoForgeryTest,
+      mainWorldForgery: mainForgeryTest,
+      crossDocumentLimit: isoCrossDocTest,
+      locationReplaceLimit: isoLocationReplaceTest,
+    };
+  })();
+
   return {
     id: 1,
-    name: 'history.pushState, replaceState, in-page traversal, fragment link, >50 cap',
+    name: 'history.pushState, replaceState, in-page traversal, fragment link, >50 cap, Navigation API',
     plain: plainSteps,
     eventsOnlyPayloads,
     idBasedWorkaround: idSteps,
     replaceStatePositions: replacePositions,
     historyCapTest: capResult,
+    navigationApiWorkaround: navApiResult,
   };
 }
 

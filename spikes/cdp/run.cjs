@@ -29,6 +29,15 @@ function extractMatchSummary(runResults) {
         chromiumRawLen: r.historyCapTest.chromiumRawSummary.rawEntryCount,
         exactMatch: r.historyCapTest.comparison.exactMatch,
       };
+      summary.s1_navApi = {
+        isolatedWorldWorked: r.navigationApiWorkaround.isolatedWorldWorked,
+        stepMatches: r.navigationApiWorkaround.steps.map((s) => s.comparison.exactMatch),
+        isoDirectForge: r.navigationApiWorkaround.isolatedWorldForgery.pageCanCallBindingDirectly,
+        isoSyntheticForge: r.navigationApiWorkaround.isolatedWorldForgery.pageCanForgeViaSyntheticEvent,
+        mainDirectForge: r.navigationApiWorkaround.mainWorldForgery.pageCanCallBindingDirectly,
+        crossDocFired: r.navigationApiWorkaround.crossDocumentLimit.currentEntryChangeFired,
+        locationReplaceFired: r.navigationApiWorkaround.locationReplaceLimit.currentEntryChangeFired,
+      };
     } else if (r.id === 2) {
       summary.s2_pageNavigate = r.wrongExecutionPageNavigate.map((s) => s.comparison.exactMatch);
       summary.s2_historyEntry = r.navigateToHistoryEntry.map((s) => ({
@@ -73,25 +82,29 @@ function extractMatchSummary(runResults) {
 
 async function runSinglePass(selected, fixtureServer) {
   const chrome = await launchChrome();
-  const results = [];
   let chromeMeta = {
     chromeProduct: chrome.version.product,
     chromeRevision: chrome.version.revision,
   };
   try {
-    for (const id of selected) {
-      if (id === 1) results.push(await runScenario1(chrome.cdp, fixtureServer.baseUrl));
-      else if (id === 2) results.push(await runScenario2(chrome.cdp, fixtureServer.baseUrl));
-      else if (id === 3) results.push(await runScenario3(chrome.cdp, fixtureServer.baseUrl));
-      else if (id === 4) results.push(await runScenario4(chrome.cdp, fixtureServer.baseUrl));
-      else if (id === 5) results.push(await runScenario5(chrome.cdp, fixtureServer.baseUrl));
-      else if (id === 6) results.push(await runScenario6(chrome.cdp, fixtureServer.baseUrl));
-      else if (id === 7) results.push(await runScenario7(launchChrome, fixtureServer.baseUrl));
-    }
+    // Run independent scenarios in parallel (each creates isolated CDP targets;
+    // Scenario 7 spawns its own separate Chrome instances; Scenario 6 filters
+    // Target.targetCreated strictly by its own opener targetId).
+    const tasks = selected.map((id) => {
+      if (id === 1) return runScenario1(chrome.cdp, fixtureServer.baseUrl);
+      if (id === 2) return runScenario2(chrome.cdp, fixtureServer.baseUrl);
+      if (id === 3) return runScenario3(chrome.cdp, fixtureServer.baseUrl);
+      if (id === 4) return runScenario4(chrome.cdp, fixtureServer.baseUrl);
+      if (id === 5) return runScenario5(chrome.cdp, fixtureServer.baseUrl);
+      if (id === 6) return runScenario6(chrome.cdp, fixtureServer.baseUrl);
+      if (id === 7) return runScenario7(launchChrome, fixtureServer.baseUrl);
+      throw new Error(`Unknown scenario id: ${id}`);
+    });
+    const results = await Promise.all(tasks);
+    return { chromeMeta, results };
   } finally {
     await chrome.close();
   }
-  return { chromeMeta, results };
 }
 
 async function main() {
