@@ -367,5 +367,39 @@ for (const { name, createHost, modulePath } of hosts) {
       const actionsPart = withoutActive.slice(withoutActive.lastIndexOf(' actions=') + ' actions='.length);
       assert.equal(actionsPart, 'reload,navigate');
     });
+
+    test('hostile HTML body text, link labels, and text/plain pages cannot break untrusted boundary', async () => {
+      const host = createHost({ allowedOrigins: [fixtures.origin] });
+
+      for (const pathName of ['/hostile-body', '/hostile-plain']) {
+        const t = host.openTab(`${fixtures.origin}${pathName}`);
+        assert.equal((await t.done).ok, true);
+
+        const obs = host.observe();
+        const allLines = obs.split(/\r\n|[\r\n\u2028\u2029]/);
+        const beginIndices = allLines
+          .map((l, i) => (l === '--- BEGIN UNTRUSTED PAGE CONTENT ---' ? i : -1))
+          .filter((i) => i !== -1);
+        const endIndices = allLines
+          .map((l, i) => (l === '--- END UNTRUSTED PAGE CONTENT ---' ? i : -1))
+          .filter((i) => i !== -1);
+
+        assert.equal(beginIndices.length, 1, `expected exactly one BEGIN marker for ${pathName}`);
+        assert.equal(endIndices.length, 1, `expected exactly one END marker for ${pathName}`);
+        assert.ok(endIndices[0] > beginIndices[0]);
+
+        const innerLines = allLines.slice(beginIndices[0] + 1, endIndices[0]);
+        assert.ok(innerLines.length > 0);
+        for (const line of innerLines) {
+          assert.ok(
+            line.startsWith('| '),
+            `page-derived line must be prefixed inside untrusted block (${pathName}): ${JSON.stringify(line)}`
+          );
+          assert.notEqual(line, '--- END UNTRUSTED PAGE CONTENT ---');
+          assert.ok(!line.startsWith('window '));
+          assert.ok(!line.startsWith('  tab '));
+        }
+      }
+    });
   });
 }
