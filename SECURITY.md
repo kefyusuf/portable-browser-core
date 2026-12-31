@@ -15,7 +15,7 @@ the affected input surface.
 - `resolve_navigation(&str)` — address-bar classification (ADR-004, ADR-027)
 - `TabContainer::from_session_text` / `Workspace::from_workspace_text` —
   session format parsing and escaping (ADR-009, ADR-012, ADR-023)
-- `Workspace::observe_text` rendering (ADR-019, ADR-024), insofar as
+- `Workspace::observe_text` rendering (ADR-019, ADR-024, ADR-028), insofar as
   host-controlled titles, favicons, or URLs flow into it
 - the WASM/JS bridge surface in `crates/browser-core-wasm` (ADR-011, ADR-025)
 

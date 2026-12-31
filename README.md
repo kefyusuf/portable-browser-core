@@ -7,13 +7,13 @@ Rust, bridged to JavaScript/TypeScript via WASM. Whether the host runs it
 headless or as a full browser is the host's choice; the core returns decisions
 and effect requests, hosts execute and correlate engine callbacks
 (ADR-004, ADR-026). The agent's eyes are the observation text
-(`observe_text()`, ADR-019, ADR-024).
+(`observe_text()`, ADR-019, ADR-024, ADR-028).
 
 **Status:** M1–M22 + post-M22 hardening & conformance **DONE** — navigation
 core, tab machine, tab strip, sessions, window set, JS/WASM bridge, typed npm
 packaging (`nodejs`/`bundler`/`web`), observation hardening, synthetic
 async-host conformance, supply-chain CI, property testing, and fuzzing are
-accepted, merged, and CI-verified (`ADR-004`–`ADR-027`). Next scopes
+accepted, merged, and CI-verified (`ADR-004`–`ADR-028`). Next scopes
 (real WebView adapter, registry publishing) await maintainer decisions.
 
 ## Quick start
@@ -73,7 +73,7 @@ console.log(workspace.observe_text());
 | [docs/architecture.md](docs/architecture.md) | Crate map, layer diagram, API surface, verification gates |
 | [docs/webview-integration.md](docs/webview-integration.md) | Observe → decide → act → execute loop, async host correlation (ADR-026), `web/` init |
 | [docs/session-format.md](docs/session-format.md) | Container v2 / legacy v1, workspace v1, escaping, invariants, and `observe_text()` grammar |
-| [docs/decisions/README.md](docs/decisions/README.md) | Index of all Architecture Decision Records (`ADR-004`–`ADR-027`) |
+| [docs/decisions/README.md](docs/decisions/README.md) | Index of all Architecture Decision Records (`ADR-004`–`ADR-028`) |
 | [examples/agent-loop.cjs](examples/agent-loop.cjs) | Runnable deterministic Node agent-loop example |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | Toolchain, verification gates, ADR/PR workflow, dependency policy |
 | [SECURITY.md](SECURITY.md) | Private vulnerability reporting, in-scope surfaces, totality contract |

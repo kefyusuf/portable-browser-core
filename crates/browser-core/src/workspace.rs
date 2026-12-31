@@ -356,11 +356,11 @@ impl std::fmt::Display for WorkspaceParseError {
 impl std::error::Error for WorkspaceParseError {}
 
 impl Workspace {
-    /// The agent observation text (ADR-019, amended by ADR-024): a
+    /// The agent observation text (ADR-019, amended by ADR-024 and ADR-028): a
     /// deterministic, compact, token-efficient projection of the workspace
     /// for LLM prompts. Line 1 summarizes the strip; one line per window;
     /// one line per tab with its phase, escaped URLs, quoted title/favicon,
-    /// phase-derived action list, and `[active]` marker.
+    /// phase-derived agent-owned action list, and `[active]` marker.
     #[must_use]
     pub fn observe_text(&self) -> String {
         let mut out = String::new();
@@ -552,8 +552,10 @@ impl Workspace {
     }
 }
 
-/// The phase-derived list of actions an agent may take on a tab next, in
-/// fixed order (ADR-019, amended by ADR-024).
+/// The phase-derived list of agent-owned actions an agent may take on a tab
+/// next, in fixed order (ADR-019, amended by ADR-024 and ADR-028).
+/// Host-reported engine outcomes (`commit`, `fail`, `set_title`, `set_favicon`)
+/// are excluded from the observation projection.
 fn tab_actions(tab: &super::container::TabSummary) -> Vec<&'static str> {
     let mut actions = Vec::new();
     // `Back` and `Forward` are rejected as `UnexpectedEvent` while `Loading`
@@ -569,13 +571,7 @@ fn tab_actions(tab: &super::container::TabSummary) -> Vec<&'static str> {
     }
     actions.push("navigate");
     if tab.state.phase == TabPhase::Loading {
-        actions.push("commit");
-        actions.push("fail");
         actions.push("stop");
-    }
-    if tab.state.phase != TabPhase::Empty {
-        actions.push("set_title");
-        actions.push("set_favicon");
     }
     actions
 }

@@ -53,9 +53,9 @@ fn observation_text_pins_the_contract() {
     let expected = [
         "workspace windows=2 active=1",
         "window 1 [active]",
-        "  tab 1 active url=https://a.test/ title=\"Example Domain\" favicon=\"https://a.test/icon.ico\" actions=reload,navigate,set_title,set_favicon [active]",
+        "  tab 1 active url=https://a.test/ title=\"Example Domain\" favicon=\"https://a.test/icon.ico\" actions=reload,navigate [active]",
         "window 2",
-        "  tab 1 loading url=https://b.test/ pending=https://c.test/ actions=navigate,commit,fail,stop,set_title,set_favicon [active]",
+        "  tab 1 loading url=https://b.test/ pending=https://c.test/ actions=navigate,stop [active]",
     ]
     .join("\n")
         + "\n";
@@ -107,8 +107,8 @@ fn observation_text_reflects_boundaries_and_quoting() {
     let expected = [
         "workspace windows=1 active=1",
         "window 1 [active]",
-        "  tab 1 active url=https://a.test/ title=\"he said \\\"hi\\\" \\\\ ok\" actions=reload,navigate,set_title,set_favicon",
-        "  tab 2 active url=https://b.test/ actions=forward,reload,navigate,set_title,set_favicon [active]",
+        "  tab 1 active url=https://a.test/ title=\"he said \\\"hi\\\" \\\\ ok\" actions=reload,navigate",
+        "  tab 2 active url=https://b.test/ actions=forward,reload,navigate [active]",
     ]
     .join("\n")
         + "\n";
@@ -184,7 +184,7 @@ fn observation_text_omits_back_and_forward_while_loading_with_history() {
     let expected = [
         "workspace windows=1 active=1",
         "window 1 [active]",
-        "  tab 1 loading url=https://b.test/ pending=https://d.test/ actions=navigate,commit,fail,stop,set_title,set_favicon [active]",
+        "  tab 1 loading url=https://b.test/ pending=https://d.test/ actions=navigate,stop [active]",
     ]
     .join("\n")
         + "\n";
@@ -213,6 +213,115 @@ fn observation_text_escapes_control_characters_in_urls_titles_and_favicons() {
     assert_eq!(lines.len(), 3, "unexpected lines in observe_text:\n{text}");
     assert_eq!(
         lines[2],
-        "  tab 1 active url=https://a.test/\\nwindow\\u{20}9 title=\"line1\\nline2\\r\\t\\u{00}\" favicon=\"fav\\n\\u{1b}[31m.ico\" actions=reload,navigate,set_title,set_favicon [active]"
+        "  tab 1 active url=https://a.test/\\nwindow\\u{20}9 title=\"line1\\nline2\\r\\t\\u{00}\" favicon=\"fav\\n\\u{1b}[31m.ico\" actions=reload,navigate [active]"
     );
+}
+
+#[test]
+fn observation_text_advertises_only_agent_owned_actions_across_all_phases() {
+    let mut workspace = Workspace::new();
+    workspace.handle(WorkspaceEvent::NewWindow);
+
+    // Tab 1: Empty.
+    workspace.handle(WorkspaceEvent::Container(1, ContainerEvent::NewTab(None)));
+
+    // Tab 2: Loading (fresh).
+    workspace.handle(WorkspaceEvent::Container(
+        1,
+        ContainerEvent::NewTab(Some("https://load.test/".into())),
+    ));
+
+    // Tab 3: Active (neither back nor forward).
+    workspace.handle(WorkspaceEvent::Container(
+        1,
+        ContainerEvent::NewTab(Some("https://single.test/".into())),
+    ));
+    workspace.handle(WorkspaceEvent::Container(
+        1,
+        ContainerEvent::Tab(3, TabEvent::Commit),
+    ));
+
+    // Tab 4: Active (back only).
+    workspace.handle(WorkspaceEvent::Container(
+        1,
+        ContainerEvent::NewTab(Some("https://back1.test/".into())),
+    ));
+    workspace.handle(WorkspaceEvent::Container(
+        1,
+        ContainerEvent::Tab(4, TabEvent::Commit),
+    ));
+    workspace.handle(WorkspaceEvent::Container(
+        1,
+        ContainerEvent::Tab(4, TabEvent::Navigate("https://back2.test/".into())),
+    ));
+    workspace.handle(WorkspaceEvent::Container(
+        1,
+        ContainerEvent::Tab(4, TabEvent::Commit),
+    ));
+
+    // Tab 5: Active (forward only).
+    workspace.handle(WorkspaceEvent::Container(
+        1,
+        ContainerEvent::NewTab(Some("https://fwd1.test/".into())),
+    ));
+    workspace.handle(WorkspaceEvent::Container(
+        1,
+        ContainerEvent::Tab(5, TabEvent::Commit),
+    ));
+    workspace.handle(WorkspaceEvent::Container(
+        1,
+        ContainerEvent::Tab(5, TabEvent::Navigate("https://fwd2.test/".into())),
+    ));
+    workspace.handle(WorkspaceEvent::Container(
+        1,
+        ContainerEvent::Tab(5, TabEvent::Commit),
+    ));
+    workspace.handle(WorkspaceEvent::Container(
+        1,
+        ContainerEvent::Tab(5, TabEvent::Back),
+    ));
+
+    // Tab 6: Active (both back and forward).
+    workspace.handle(WorkspaceEvent::Container(
+        1,
+        ContainerEvent::NewTab(Some("https://both1.test/".into())),
+    ));
+    workspace.handle(WorkspaceEvent::Container(
+        1,
+        ContainerEvent::Tab(6, TabEvent::Commit),
+    ));
+    workspace.handle(WorkspaceEvent::Container(
+        1,
+        ContainerEvent::Tab(6, TabEvent::Navigate("https://both2.test/".into())),
+    ));
+    workspace.handle(WorkspaceEvent::Container(
+        1,
+        ContainerEvent::Tab(6, TabEvent::Commit),
+    ));
+    workspace.handle(WorkspaceEvent::Container(
+        1,
+        ContainerEvent::Tab(6, TabEvent::Navigate("https://both3.test/".into())),
+    ));
+    workspace.handle(WorkspaceEvent::Container(
+        1,
+        ContainerEvent::Tab(6, TabEvent::Commit),
+    ));
+    workspace.handle(WorkspaceEvent::Container(
+        1,
+        ContainerEvent::Tab(6, TabEvent::Back),
+    ));
+
+    let expected = [
+        "workspace windows=1 active=1",
+        "window 1 [active]",
+        "  tab 1 empty actions=navigate",
+        "  tab 2 loading pending=https://load.test/ actions=navigate,stop",
+        "  tab 3 active url=https://single.test/ actions=reload,navigate",
+        "  tab 4 active url=https://back2.test/ actions=back,reload,navigate",
+        "  tab 5 active url=https://fwd1.test/ actions=forward,reload,navigate",
+        "  tab 6 active url=https://both2.test/ actions=back,forward,reload,navigate [active]",
+    ]
+    .join("\n")
+        + "\n";
+    assert_eq!(workspace.observe_text(), expected);
 }

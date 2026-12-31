@@ -423,8 +423,9 @@ impl WorkspaceBinding {
         }
     }
 
-    /// The agent observation text (ADR-019): a deterministic, compact,
-    /// token-efficient projection of the workspace for LLM prompts.
+    /// The agent observation text (ADR-019, amended by ADR-024 and ADR-028): a
+    /// deterministic, compact, token-efficient projection of the workspace for
+    /// LLM prompts.
     pub fn observe_text(&self) -> String {
         self.workspace.observe_text()
     }

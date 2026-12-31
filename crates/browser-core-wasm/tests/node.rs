@@ -241,19 +241,52 @@ fn favicon_flows_through_the_bridge() {
 fn observation_text_flows_through_the_bridge() {
     let mut workspace = WorkspaceBinding::new();
     workspace.new_window();
-    workspace.container_new_tab(1, Some("https://a.test/".into()));
-    let text = workspace.observe_text();
-    assert!(
-        text.contains("tab 1 loading pending=https://a.test/ actions=navigate,commit,fail,stop,set_title,set_favicon [active]"),
-        "observation text carries the loading tab with its actions and active marker"
+
+    // Empty phase: only `navigate`.
+    workspace.container_new_tab(1, None);
+    assert_eq!(
+        workspace.observe_text(),
+        "workspace windows=1 active=1\nwindow 1 [active]\n  tab 1 empty actions=navigate [active]\n"
     );
+
+    // Loading phase: only `navigate,stop` (no host reports).
+    workspace.container_navigate(1, 1, "https://a.test/");
+    assert_eq!(
+        workspace.observe_text(),
+        "workspace windows=1 active=1\nwindow 1 [active]\n  tab 1 loading pending=https://a.test/ actions=navigate,stop [active]\n"
+    );
+
+    // Active (neither back nor forward): `reload,navigate`.
     workspace.container_commit(1, 1);
-    let text = workspace.observe_text();
-    assert!(
-        text.contains(
-            "tab 1 active url=https://a.test/ actions=reload,navigate,set_title,set_favicon [active]"
-        ),
-        "observation text reflects the committed state"
+    workspace.container_set_title(1, 1, Some("Page A".into()));
+    workspace.container_set_favicon(1, 1, Some("https://a.test/icon.ico".into()));
+    assert_eq!(
+        workspace.observe_text(),
+        "workspace windows=1 active=1\nwindow 1 [active]\n  tab 1 active url=https://a.test/ title=\"Page A\" favicon=\"https://a.test/icon.ico\" actions=reload,navigate [active]\n"
+    );
+
+    // Active (back only): `back,reload,navigate`.
+    workspace.container_navigate(1, 1, "https://b.test/");
+    workspace.container_commit(1, 1);
+    assert_eq!(
+        workspace.observe_text(),
+        "workspace windows=1 active=1\nwindow 1 [active]\n  tab 1 active url=https://b.test/ actions=back,reload,navigate [active]\n"
+    );
+
+    // Active (both back and forward): `back,forward,reload,navigate`.
+    workspace.container_navigate(1, 1, "https://c.test/");
+    workspace.container_commit(1, 1);
+    workspace.container_back(1, 1);
+    assert_eq!(
+        workspace.observe_text(),
+        "workspace windows=1 active=1\nwindow 1 [active]\n  tab 1 active url=https://b.test/ actions=back,forward,reload,navigate [active]\n"
+    );
+
+    // Active (forward only): `forward,reload,navigate`.
+    workspace.container_back(1, 1);
+    assert_eq!(
+        workspace.observe_text(),
+        "workspace windows=1 active=1\nwindow 1 [active]\n  tab 1 active url=https://a.test/ title=\"Page A\" favicon=\"https://a.test/icon.ico\" actions=forward,reload,navigate [active]\n"
     );
 }
 
