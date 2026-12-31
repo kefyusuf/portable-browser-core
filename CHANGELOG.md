@@ -6,6 +6,11 @@ milestone document under `docs/milestones/`.
 
 ## Unreleased
 
+- **CDP spike against real Chromium (#51, no ADR — no semantics):** Added
+  disposable zero-dependency CDP measurement harness under `spikes/cdp/` and
+  recorded 3-run raw findings, core API gaps, and architectural recommendation
+  in `docs/notes/cdp-spike-findings.md` (local measurement only; core crates
+  unmodified).
 - **Breaking — Agent-owned actions only in `observe_text()` (#50, ADR-028):**
   Amended ADR-019 and ADR-024 so per-tab `actions=` in
   `Workspace::observe_text()` advertises only agent-owned actions (`Empty`:
