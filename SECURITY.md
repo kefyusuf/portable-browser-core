@@ -26,8 +26,14 @@ policy, WebView, engine, filesystem) belongs to that host. A returned
 
 ## Supported versions
 
-The `main` branch and `0.1.x` snapshots built from it. There is no release
-channel yet (publishing is a pending maintainer decision, ADR-016).
+| Version / Channel | Supported |
+|---|---|
+| `0.1.x` (`portable-browser-core` on npm) | Yes |
+| `main` branch (Rust crates via git dependency) | Yes |
+| Older `0.x` minors (once superseded) | No |
+
+See [ADR-030](docs/decisions/ADR-030-npm-publishing-policy.md) for the `0.x`
+versioning and publishing policy.
 
 ## Expectations
 

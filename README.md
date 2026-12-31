@@ -9,16 +9,42 @@ and effect requests, hosts execute and correlate engine callbacks
 (ADR-004, ADR-026). The agent's eyes are the observation text
 (`observe_text()`, ADR-019, ADR-024, ADR-028).
 
-**Status:** M1–M22 + post-M22 hardening & conformance **DONE** — navigation
-core, tab machine, tab strip, sessions, window set, JS/WASM bridge, typed npm
-packaging (`nodejs`/`bundler`/`web`), observation hardening, synthetic
-async-host conformance, supply-chain CI, property testing, and fuzzing are
-accepted, merged, and CI-verified (`ADR-004`–`ADR-029`). Next scopes
-(real WebView adapter, registry publishing) await maintainer decisions.
+**Status:** `0.1.0` npm package (`portable-browser-core`) prepared (`ADR-004`–`ADR-030`). Navigation core, tab machine, tab strip, sessions, window set, JS/WASM bridge (`nodejs`/`bundler`/`web` with `./web` and `./bundler` subpaths), observation hardening, synthetic async-host conformance, supply-chain CI, property testing, fuzzing, and CI tarball verification are accepted and CI-verified. Rust crates remain `publish = false` (git dependency); see [ADR-030](docs/decisions/ADR-030-npm-publishing-policy.md).
 
 ## Quick start
 
-### Rust (`browser-core`)
+### JavaScript / TypeScript (`portable-browser-core` on npm)
+
+```sh
+npm install portable-browser-core
+```
+
+```js
+// Node.js (ESM `import` or CommonJS `require`):
+import { resolve_navigation, WorkspaceBinding } from 'portable-browser-core';
+
+const decision = resolve_navigation('example.com'); // { kind: 'url', value: 'https://example.com/', reason: null }
+const workspace = new WorkspaceBinding();
+workspace.new_window();
+const loading = workspace.container_new_tab(1, decision.value); // loading.effect -> { type: 'start_load', url: ... }
+workspace.container_commit(1, 1);
+console.log(workspace.observe_text());
+```
+
+> In browsers and bundlers such as Vite or esbuild, import
+> `portable-browser-core/web` and call `await init()` once before invoking
+> exports (the main entry resolves to the same `web` build in browsers) — see
+> [docs/webview-integration.md](docs/webview-integration.md).
+
+### Rust (`browser-core`, git dependency)
+
+Both Rust crates stay `publish = false` on crates.io (ADR-030). Depend on a
+release tag via Git in `Cargo.toml`:
+
+```toml
+[dependencies]
+browser-core = { git = "https://github.com/kefyusuf/portable-browser-core", tag = "v0.1.0" }
+```
 
 ```rust
 use browser_core::{
@@ -49,23 +75,6 @@ let restored = Workspace::from_workspace_text(&saved)?;
 assert_eq!(restored, workspace);
 ```
 
-### JavaScript / TypeScript (`browser-core-wasm`)
-
-```js
-// Node.js (CommonJS via package.json `exports`):
-const { resolve_navigation, WorkspaceBinding } = require('./crates/browser-core-wasm/pkg');
-
-const decision = resolve_navigation('example.com'); // { kind: 'url', value: 'https://example.com/', reason: null }
-const workspace = new WorkspaceBinding();
-workspace.new_window();
-const loading = workspace.container_new_tab(1, decision.value); // loading.effect -> { type: 'start_load', url: ... }
-workspace.container_commit(1, 1);
-console.log(workspace.observe_text());
-```
-
-> For browser `<script type="module">` usage (`pkg/web/`), call `await init()`
-> once before invoking exports — see [docs/webview-integration.md](docs/webview-integration.md).
-
 ## Documentation
 
 | Document | Contents |
@@ -73,7 +82,8 @@ console.log(workspace.observe_text());
 | [docs/architecture.md](docs/architecture.md) | Crate map, layer diagram, API surface, verification gates |
 | [docs/webview-integration.md](docs/webview-integration.md) | Observe → decide → act → execute loop, async host correlation (ADR-026), `web/` init |
 | [docs/session-format.md](docs/session-format.md) | Container v2 / legacy v1, workspace v1, escaping, invariants, and `observe_text()` grammar |
-| [docs/decisions/README.md](docs/decisions/README.md) | Index of all Architecture Decision Records (`ADR-004`–`ADR-029`) |
+| [docs/decisions/README.md](docs/decisions/README.md) | Index of all Architecture Decision Records (`ADR-004`–`ADR-030`) |
+| [docs/releasing.md](docs/releasing.md) | Maintainer npm release checklist (CI tarball handoff, ADR-030) |
 | [examples/agent-loop.cjs](examples/agent-loop.cjs) | Runnable deterministic Node agent-loop example |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | Toolchain, verification gates, ADR/PR workflow, dependency policy |
 | [SECURITY.md](SECURITY.md) | Private vulnerability reporting, in-scope surfaces, totality contract |
