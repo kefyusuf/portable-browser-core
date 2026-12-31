@@ -1,0 +1,16 @@
+{
+  "name": "http-host-comparison",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "HTTP-only example host comparing portable-browser-core against plain JavaScript (#54)",
+  "scripts": {
+    "test": "node --test test/behavior.test.mjs test/random-compare.test.mjs",
+    "test:behavior": "node --test test/behavior.test.mjs",
+    "test:random": "node --test test/random-compare.test.mjs"
+  },
+  "dependencies": {
+    "parse5": "8.1.1",
+    "portable-browser-core": "file:../../crates/browser-core-wasm/pkg"
+  }
+}
