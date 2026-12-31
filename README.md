@@ -3,14 +3,81 @@
 A platform-independent browser decision core for **agents and LLMs**:
 deterministic navigation resolution, per-tab lifecycle and history, a tab
 strip with session persistence, and a window set — pure and synchronous in
-Rust, bridged to JavaScript via WASM. Whether the host runs it headless or
-as a full browser is the host's choice; the core returns decisions and
-effect requests, hosts execute (ADR-004). The agent's eyes are the
-observation text (`observe_text()`, ADR-019). See [docs/architecture.md](docs/architecture.md) for
-the crate map and layer diagram, and [CHANGELOG.md](CHANGELOG.md) for the
-milestone history.
+Rust, bridged to JavaScript/TypeScript via WASM. Whether the host runs it
+headless or as a full browser is the host's choice; the core returns decisions
+and effect requests, hosts execute and correlate engine callbacks
+(ADR-004, ADR-026). The agent's eyes are the observation text
+(`observe_text()`, ADR-019, ADR-024).
 
-**Status:** M1–M22 **DONE** — the in-repo milestone sequence (navigation core → tab machine → tab strip → sessions → window set → JS bridge → packaging → docs → agentic observation → license → industry-norm alignment → fuzz targets → empty-title ruling) is accepted, merged, and CI-verified. Per-milestone evidence lives in each milestone document and its PR; next scopes (WebView adapter, publishing) await maintainer decisions.
+**Status:** M1–M22 + post-M22 hardening & conformance **DONE** — navigation
+core, tab machine, tab strip, sessions, window set, JS/WASM bridge, typed npm
+packaging (`nodejs`/`bundler`/`web`), observation hardening, synthetic
+async-host conformance, supply-chain CI, property testing, and fuzzing are
+accepted, merged, and CI-verified (`ADR-004`–`ADR-027`). Next scopes
+(real WebView adapter, registry publishing) await maintainer decisions.
+
+## Quick start
+
+### Rust (`browser-core`)
+
+```rust
+use browser_core::{
+    resolve_navigation, ContainerEvent, NavigationDecision, TabEffect, TabEvent, Workspace,
+    WorkspaceEvent,
+};
+
+let decision = resolve_navigation("example.com");
+let NavigationDecision::Url(url) = decision else {
+    unreachable!("bare hostname resolves to https URL");
+};
+
+let mut workspace = Workspace::new();
+workspace.handle(WorkspaceEvent::NewWindow);
+let opened = workspace.handle(WorkspaceEvent::Container(
+    1,
+    ContainerEvent::NewTab(Some(url)),
+));
+assert_eq!(opened.effect, TabEffect::StartLoad("https://example.com/".into()));
+
+// Host executes the load and reports completion back to the core:
+workspace.handle(WorkspaceEvent::Container(1, ContainerEvent::Tab(1, TabEvent::Commit)));
+println!("{}", workspace.observe_text());
+
+// Pure session round-trip (host owns storage I/O):
+let saved = workspace.to_workspace_text();
+let restored = Workspace::from_workspace_text(&saved)?;
+assert_eq!(restored, workspace);
+```
+
+### JavaScript / TypeScript (`browser-core-wasm`)
+
+```js
+// Node.js (CommonJS via package.json `exports`):
+const { resolve_navigation, WorkspaceBinding } = require('./crates/browser-core-wasm/pkg');
+
+const decision = resolve_navigation('example.com'); // { kind: 'url', value: 'https://example.com/', reason: null }
+const workspace = new WorkspaceBinding();
+workspace.new_window();
+const loading = workspace.container_new_tab(1, decision.value); // loading.effect -> { type: 'start_load', url: ... }
+workspace.container_commit(1, 1);
+console.log(workspace.observe_text());
+```
+
+> For browser `<script type="module">` usage (`pkg/web/`), call `await init()`
+> once before invoking exports — see [docs/webview-integration.md](docs/webview-integration.md).
+
+## Documentation
+
+| Document | Contents |
+|---|---|
+| [docs/architecture.md](docs/architecture.md) | Crate map, layer diagram, API surface, verification gates |
+| [docs/webview-integration.md](docs/webview-integration.md) | Observe → decide → act → execute loop, async host correlation (ADR-026), `web/` init |
+| [docs/session-format.md](docs/session-format.md) | Container v2 / legacy v1, workspace v1, escaping, invariants, and `observe_text()` grammar |
+| [docs/decisions/README.md](docs/decisions/README.md) | Index of all Architecture Decision Records (`ADR-004`–`ADR-027`) |
+| [examples/agent-loop.cjs](examples/agent-loop.cjs) | Runnable deterministic Node agent-loop example |
+| [CONTRIBUTING.md](CONTRIBUTING.md) | Toolchain, verification gates, ADR/PR workflow, dependency policy |
+| [SECURITY.md](SECURITY.md) | Private vulnerability reporting, in-scope surfaces, totality contract |
+| [CHANGELOG.md](CHANGELOG.md) | Full milestone and hardening history |
 
 ## Frozen boundary
 
@@ -23,20 +90,13 @@ milestone history.
 
 The result is exactly one of `Url(String)`, `Search(String)`, or `Rejection(RejectionReason)`. URL resolution **does not load or navigate** to the URL. Search resolution returns a query, not a search-engine URL (ADR-004, ADR-027).
 
-## WebView integration
-
-Using the core as the decision layer of a headless or WebView-based host —
-the observe → decide → act → execute loop, engine callback mapping, and
-session restore — is documented in
-[docs/webview-integration.md](docs/webview-integration.md).
-
 ## License
 
 MIT — see [LICENSE](LICENSE).
 
 ## Verify
 
-Requires Rust 1.98.1. From repository root:
+Requires Rust 1.98.1 (pinned in `rust-toolchain.toml`). From repository root:
 
 ```sh
 cargo fmt --all -- --check
@@ -49,11 +109,11 @@ rustup target add wasm32-unknown-unknown
 cargo check --workspace --locked --target wasm32-unknown-unknown
 ```
 
-The `Cargo.lock` file is checked in. CI uses `--locked` to reject unrecorded dependency resolution changes. CI runs on Linux, macOS, and Windows, with Ubuntu additionally verifying `rustdoc`, release WASM assembly, `wasm-bindgen-test`, `verify-targets.cjs`, `smoke.cjs`, `host-conformance.cjs`, `examples/agent-loop.cjs`, `cargo deny check` (workspace + `fuzz/`), and bounded `cargo-fuzz` campaigns under a pinned nightly. See [docs/architecture.md](docs/architecture.md) and [M1 acceptance](docs/milestones/M1-navigation-core.md).
+The `Cargo.lock` file is checked in. CI uses `--locked` to reject unrecorded dependency resolution changes. CI runs on Linux, macOS, and Windows, with Ubuntu additionally verifying `rustdoc`, release WASM assembly, `wasm-bindgen-test`, `verify-targets.cjs`, `smoke.cjs`, `host-conformance.cjs`, `examples/agent-loop.cjs`, `cargo deny check` (workspace + `fuzz/`), and bounded `cargo-fuzz` campaigns under a pinned nightly. A weekly scheduled workflow (`.github/workflows/supply-chain.yml`) runs `cargo-deny` proactively. See [docs/architecture.md](docs/architecture.md).
 
 ## Milestones
 
-- **M0:** Boundaries and repository bootstrap — present, no claim of reproducing earlier ZIP exactly.
+- **M0:** Boundaries and repository bootstrap — reconstructed from recorded decisions (no claim of binary/hash equivalence with any prior unmounted archive).
 - **M1:** Navigation resolver and deterministic golden cases — **DONE** (accepted and merged 2026-10-25).
 - **M2:** Tab state machine — **DONE** (accepted and merged 2026-10-25; PR #2, head `fb1a22c`).
 - **M3:** Tab container — **DONE** (accepted and merged 2026-10-26; PR #3, head `8afca7f`).
@@ -74,7 +134,6 @@ The `Cargo.lock` file is checked in. CI uses `--locked` to reject unrecorded dep
 - **M18:** Agent loop example — **DONE** (accepted and merged 2026-10-31; PR #18, head `faa4b0e`).
 - **M19:** License and WebView integration guide — **DONE** (accepted and merged 2026-10-31; PR #19, head `03bed58`).
 - **M20:** Industry-norm alignment (community files, supply-chain CI, workspace inheritance, packaging manifest norms) — **DONE** (accepted and merged 2026-11-16; PR #20, head `8ef1b89`).
-- **M21:** Fuzz targets (cargo-fuzz over the three text surfaces) — **DONE** (accepted and merged 2026-11-16; PR #24, head `0e27262`).
+- **M21:** Fuzz targets (`cargo-fuzz` over the three text surfaces) — **DONE** (accepted and merged 2026-11-16; PR #24, head `0e27262`).
 - **M22:** Empty title/favicon ruling (ADR-022) — **DONE** (accepted and merged 2026-11-16; PR #25, head `05dbb73`).
-
-The prior locally discussed M0/M1 archive is not mounted here. This change reconstructs the intended behavior from recorded decisions; it does **not** assert binary/hash equivalence with that archive.
+- **Post-M22 Hardening & Conformance (#27–#37):** Supply-chain refresh, parser totality & container invariants (ADR-023), observation hardening (ADR-024), WASM error/parity/types & release packaging (ADR-025), async-host lifecycle correlation & Rust/JS conformance suites (ADR-026), Rust API/perf/`proptest`/doctests, and URL edge-case rulings (ADR-027) — **DONE** (merged 2026-12-30; PRs #38–#48).

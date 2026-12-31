@@ -10,22 +10,26 @@ event sequence over the same initial state yields identical states and
 effects on every platform.
 
 Because an agent reads state every step, the core provides
-`Workspace::observe_text()` (ADR-019): a deterministic, compact,
-token-efficient projection with per-tab phase-derived action lists — the
-observation is the agent's eyes.
+`Workspace::observe_text()` (ADR-019, amended by ADR-024): a deterministic,
+compact, single-line-safe projection with phase-accurate per-tab action lists
+and `[active]` markers — the observation is the agent's eyes.
 
-## Crates
+## Crates & layout
 
 ```
 crates/
-  browser-core/        The pure decision core (dependency: url only)
-    src/navigation.rs  M1  address-bar input → Url | Search | Rejection
-    src/tab.rs         M2  TabMachine — per-tab lifecycle + session history
-    src/container.rs   M3–M6  TabContainer — ordered tab set, titles,
-                       session format v2 (M6)
-    src/workspace.rs   M7+M15  Workspace — ordered window set, reordering
-  browser-core-wasm/   The JS bridge (wasm-bindgen; the only crate allowed
+  browser-core/        The pure decision core (runtime dependency: url only)
+    src/navigation.rs  M1 / ADR-027  address-bar input → Url | Search | Rejection
+    src/tab.rs         M2            TabMachine — per-tab lifecycle + session history
+    src/container.rs   M3–M6         TabContainer — ordered tab set, titles/favicons,
+                                     session format v2
+    src/workspace.rs   M7/M15/M17    Workspace — ordered window set, reordering,
+                                     workspace session v1, observe_text()
+  browser-core-wasm/   The JS/TS bridge (wasm-bindgen; the only crate allowed
                        host dependencies)
+fuzz/                  Standalone cargo-fuzz crate outside the workspace (ADR-021)
+examples/
+  agent-loop.cjs       Deterministic Node agent-loop example over the npm package
 ```
 
 ## Layer diagram
@@ -41,18 +45,18 @@ Each layer is total over its events: every (event, state) combination
 returns a reasoned outcome — invalid combinations are no-ops with reasons
 (`unexpected_event`, `at_boundary`, `unknown_tab`, `index_out_of_range`,
 `invalid_title`, `invalid_favicon`, `nothing_to_reload`, `nothing_to_title`,
-`nothing_to_favicon`, `unknown_window`), never panics. Routing is
-id-addressed at every level, so background tabs and windows receive load
-reports while something else is visible.
+`nothing_to_favicon`, `unknown_window`, `id_space_exhausted`), never panics.
+Routing is id-addressed at every level, so background tabs and windows receive
+load reports while something else is visible.
 
 ## Core API surface
 
 | Layer | Entry points | Notes |
 |---|---|---|
-| Navigation (M1) | `resolve_navigation(&str) -> NavigationDecision` | `Url(String)` is a decision, **not** authorization |
-| Tab (M2) | `TabMachine::handle(TabEvent) -> TabOutcome`, `snapshot()`/`from_snapshot()` | `Navigate`/`Commit`/`Fail`/`Stop`/`Back`/`Forward`/`Reload`/`SetTitle`/`SetFavicon` |
-| Container (M3–M6) | `TabContainer::handle(ContainerEvent)`, `to_session_text()`/`from_session_text()` | events address tabs by id; titles/favicons are per history entry (ADR-014/015) |
-| Workspace (M7/M15) | `Workspace::handle(WorkspaceEvent)`, `to_workspace_text()`/`from_workspace_text()` | `MoveWindow` (ADR-018); the workspace format embeds container sessions verbatim (ADR-012) |
+| Navigation (M1 / ADR-027) | `resolve_navigation(&str) -> NavigationDecision` | `Url(String)` is a decision, **not** authorization |
+| Tab (M2) | `TabMachine::handle(TabEvent) -> TabOutcome`, `snapshot()`/`from_snapshot()` | `Navigate`/`Commit`/`Fail`/`Stop`/`Back`/`Forward`/`Reload`/`SetTitle`/`SetFavicon`; `SnapshotError` implements `Display` + `Error` |
+| Container (M3–M6 / ADR-023) | `TabContainer::handle(ContainerEvent)`, `to_session_text()`/`from_session_text()` | events address tabs by id; titles/favicons are per history entry (ADR-014/015); `SessionParseError` implements `Display` + `Error` |
+| Workspace (M7/M15/M17) | `Workspace::handle(WorkspaceEvent)`, `observe_text()`, `to_workspace_text()`/`from_workspace_text()` | `MoveWindow` (ADR-018); single-line-safe `observe_text()` (ADR-019/024); embeds container sessions verbatim (ADR-012); error types implement `Display` + `Error` |
 
 Outcomes carry at most one effect request: `TabEffect::StartLoad(url)` — a
 request the host executes under its own network policy. A returned URL is
@@ -72,7 +76,10 @@ import. The npm package assembles three release glue flavors (`nodejs`,
 `bundler`, `web`) with explicit ESM/CJS sub-manifests, typed TypeScript
 snapshot interfaces, and an `exports` map (ADR-016/017).
 
-## Session formats
+## Session & observation formats
+
+See [docs/session-format.md](session-format.md) for the complete grammar,
+escaping table, and validation invariants:
 
 - Container v2 (`browser-core-session\t2`): per-tab lines with
   `url[~title[~favicon]]` entries; readers also accept legacy v1 (mapping a
@@ -80,6 +87,9 @@ snapshot interfaces, and an `exports` map (ADR-016/017).
   as absent per ADR-022). (ADR-009, ADR-014, ADR-015.)
 - Workspace v1 (`browser-core-workspace\t1`): a header plus per-window
   embedded container blocks verbatim. (ADR-012.)
+- Observation text (`Workspace::observe_text()`): single-line-safe prompt
+  projection with `[active]` markers and phase-accurate `actions=` lists
+  (ADR-019, ADR-024).
 
 Both are validated and total: malformed input yields `malformed_session` /
 `malformed_workspace`, never a panic. Writers emit v2 / v1 respectively.
@@ -111,7 +121,8 @@ per step; count drift guards protect every fixture file.
 
 ## Decision records
 
-ADR-004 through ADR-027 under `docs/decisions/` capture every accepted
-policy, each with its milestone or issue evidence. New work starts docs-first:
-milestone/issue + ADR when semantics change, maintainer acceptance, then
-implementation with golden/conformance tests and revision-bound CI evidence.
+[ADR-004 through ADR-027](decisions/README.md) under `docs/decisions/` capture
+every accepted policy, each with its milestone or issue evidence. New work
+starts docs-first: milestone/issue + ADR when semantics change, maintainer
+acceptance, then implementation with golden/conformance tests and
+revision-bound CI evidence.
