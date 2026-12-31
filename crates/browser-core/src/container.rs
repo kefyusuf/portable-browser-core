@@ -8,8 +8,8 @@
 use std::collections::HashSet;
 
 use super::tab::{
-    EntrySnapshot, NoOpReason, PendingSnapshot, TabEffect, TabEvent, TabMachine, TabOutcome,
-    TabSnapshot, TabStateView,
+    EntrySnapshot, NoOpReason, PendingSnapshot, TabEffect, TabEvent, TabHistory, TabMachine,
+    TabOutcome, TabSnapshot, TabStateView,
 };
 
 /// An event the host submits to the tab container.
@@ -158,6 +158,14 @@ impl TabContainer {
     #[must_use]
     pub fn next_id(&self) -> u64 {
         self.next_id
+    }
+
+    /// Read-only view of one tab's committed history and cursor, or `None`
+    /// when the tab does not exist (ADR-029).
+    #[must_use]
+    pub fn tab_history(&self, id: u64) -> Option<TabHistory> {
+        let index = self.slot_index(id)?;
+        Some(self.slots[index].machine.history())
     }
 
     #[must_use]

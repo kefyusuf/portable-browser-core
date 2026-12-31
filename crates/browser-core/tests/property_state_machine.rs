@@ -5,8 +5,8 @@ use std::error::Error;
 
 use browser_core::{
     ContainerEvent, NoOpReason, SessionParseError, SnapshotError, TabContainer, TabEvent,
-    TabMachine, TabPhase, TabSnapshot, TabSummary, Workspace, WorkspaceEvent, WorkspaceParseError,
-    WorkspaceSessionError,
+    TabHistory, TabHistoryError, TabMachine, TabPhase, TabSnapshot, TabSummary, Workspace,
+    WorkspaceEvent, WorkspaceParseError, WorkspaceSessionError,
 };
 use proptest::prelude::*;
 
@@ -58,6 +58,52 @@ fn error_types_implement_display_and_std_error() {
         WorkspaceSessionError::MalformedSession.to_string(),
         WorkspaceSessionError::MalformedSession.as_str()
     );
+    assert_eq!(
+        TabHistoryError::UnknownWindow.to_string(),
+        TabHistoryError::UnknownWindow.as_str()
+    );
+    assert_eq!(
+        TabHistoryError::UnknownTab.to_string(),
+        TabHistoryError::UnknownTab.as_str()
+    );
+}
+
+#[test]
+fn workspace_history_and_container_next_id_accessors() {
+    let mut ws = Workspace::new();
+    assert_eq!(ws.container_next_id(1), None);
+    assert_eq!(ws.tab_history(1, 1), Err(TabHistoryError::UnknownWindow));
+
+    ws.handle(WorkspaceEvent::NewWindow);
+    assert_eq!(ws.container_next_id(1), Some(1));
+    assert_eq!(ws.tab_history(1, 1), Err(TabHistoryError::UnknownTab));
+
+    ws.handle(WorkspaceEvent::Container(1, ContainerEvent::NewTab(None)));
+    assert_eq!(ws.container_next_id(1), Some(2));
+    assert_eq!(
+        ws.tab_history(1, 1),
+        Ok(TabHistory {
+            entries: vec![],
+            cursor: None,
+        })
+    );
+
+    ws.handle(WorkspaceEvent::Container(
+        1,
+        ContainerEvent::Tab(1, TabEvent::Navigate("https://a.test/".into())),
+    ));
+    ws.handle(WorkspaceEvent::Container(
+        1,
+        ContainerEvent::Tab(1, TabEvent::Commit),
+    ));
+    ws.handle(WorkspaceEvent::Container(
+        1,
+        ContainerEvent::Tab(1, TabEvent::ReplaceUrl("https://a.test/final".into())),
+    ));
+    let hist = ws.tab_history(1, 1).expect("tab history exists");
+    assert_eq!(hist.cursor, Some(0));
+    assert_eq!(hist.entries.len(), 1);
+    assert_eq!(hist.entries[0].url, "https://a.test/final");
 }
 
 #[test]
@@ -111,6 +157,7 @@ enum Op {
     Reload(u8, u8),
     SetTitle(u8, u8, Option<u8>),
     SetFavicon(u8, u8, Option<u8>),
+    ReplaceUrl(u8, u8, u8),
 }
 
 fn sample_url(idx: u8) -> String {
@@ -154,6 +201,7 @@ fn op_strategy() -> impl Strategy<Value = Op> {
         (0u8..5, 0u8..6).prop_map(|(w, t)| Op::Reload(w, t)),
         (0u8..5, 0u8..6, prop::option::of(0u8..7)).prop_map(|(w, t, m)| Op::SetTitle(w, t, m)),
         (0u8..5, 0u8..6, prop::option::of(0u8..7)).prop_map(|(w, t, m)| Op::SetFavicon(w, t, m)),
+        (0u8..5, 0u8..6, 0u8..5).prop_map(|(w, t, u)| Op::ReplaceUrl(w, t, u)),
     ]
 }
 
@@ -279,6 +327,13 @@ fn apply_op(workspace: &mut Workspace, op: &Op) {
             workspace.handle(WorkspaceEvent::Container(
                 wid,
                 ContainerEvent::SetFavicon(pick_tab(wid, t), m.map(sample_meta)),
+            ));
+        }
+        Op::ReplaceUrl(w, t, u) => {
+            let wid = pick_win(w);
+            workspace.handle(WorkspaceEvent::Container(
+                wid,
+                ContainerEvent::Tab(pick_tab(wid, t), TabEvent::ReplaceUrl(sample_url(u))),
             ));
         }
     }

@@ -36,6 +36,14 @@ pub struct EntrySnapshot {
     pub favicon: Option<String>,
 }
 
+/// Read-only view of one tab's committed history and cursor (ADR-029).
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct TabHistory {
+    /// Committed history entries, oldest first.
+    pub entries: Vec<EntrySnapshot>,
+    pub cursor: Option<usize>,
+}
+
 /// Why a snapshot could not be restored.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct SnapshotError;
@@ -89,6 +97,10 @@ pub enum TabEvent {
     /// Report the favicon reference of the page the event addresses, with
     /// the same phase retargeting as `SetTitle`.
     SetFavicon(Option<String>),
+    /// Host report: replace only the URL of the current committed entry
+    /// (for example after an HTTP redirect, ADR-029). Valid only in `Active`;
+    /// does not re-parse or validate the URL.
+    ReplaceUrl(String),
 }
 
 /// Why an event produced no transition. The machine is total: invalid
@@ -237,6 +249,24 @@ impl TabMachine {
                 },
                 PendingTarget::Reload => PendingSnapshot::Reload,
             }),
+        }
+    }
+
+    /// Read-only view of committed history entries (oldest first) and cursor
+    /// (ADR-029).
+    #[must_use]
+    pub fn history(&self) -> TabHistory {
+        TabHistory {
+            entries: self
+                .entries
+                .iter()
+                .map(|entry| EntrySnapshot {
+                    url: entry.url.clone(),
+                    title: entry.title.clone(),
+                    favicon: entry.favicon.clone(),
+                })
+                .collect(),
+            cursor: self.cursor,
         }
     }
 
@@ -425,6 +455,22 @@ impl TabMachine {
                         self.finish(TabEffect::None, None)
                     }
                     None => self.finish(TabEffect::None, Some(NoOpReason::NothingToFavicon)),
+                }
+            }
+            TabEvent::ReplaceUrl(url) => {
+                // ADR-029: valid only in `Active` (no pending load and a
+                // committed entry at `cursor`). Replaces only that entry's URL
+                // without validating it or disturbing title, favicon, cursor,
+                // or forward history.
+                if self.pending.is_some() {
+                    return self.finish(TabEffect::None, Some(NoOpReason::UnexpectedEvent));
+                }
+                match self.cursor {
+                    Some(cursor) => {
+                        self.entries[cursor].url = url;
+                        self.finish(TabEffect::None, None)
+                    }
+                    None => self.finish(TabEffect::None, Some(NoOpReason::UnexpectedEvent)),
                 }
             }
         }
