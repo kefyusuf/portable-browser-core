@@ -14,7 +14,8 @@ milestone document under `docs/milestones/`.
   maintainer-published CI tarball handoff; removed `"private"` from
   `crates/browser-core-wasm/npm/package.json`; added `./web` and `./bundler`
   subpath exports; added `npm/README.md` and `npm/THIRD-PARTY-NOTICES.txt`
-  (34 compiled runtime crates); added `packed-install.cjs`, CI `npm pack` +
+  (Rust 1.98.1 standard library, 2 std-bundled crates, and 34 compiled Cargo
+  runtime crates); added `packed-install.cjs`, CI `npm pack` +
   tarball artifact upload, and `docs/releasing.md`; corrected bundler guidance
   in `docs/webview-integration.md`.
 - **ReplaceUrl, history query, and `u32` allocation guard (#56, ADR-029):**

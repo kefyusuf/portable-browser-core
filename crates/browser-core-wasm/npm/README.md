@@ -3,9 +3,10 @@
 A pure, synchronous WebAssembly decision core for browser-like hosts and LLM
 agent runtimes. It handles address-bar URL classification, per-tab navigation
 lifecycle and session history, multi-tab/multi-window workspaces, deterministic
-text session serialization, and compact single-line observation text. It is
-meant for hosts that own their own fetching or rendering and want deterministic
-tab/history bookkeeping.
+text session serialization, and compact multi-line observation text in which
+each URL, title, and favicon value is escaped so that it cannot start a new
+line. It is meant for hosts that own their own fetching or rendering and want
+deterministic tab/history bookkeeping.
 
 ## What it does not do
 
