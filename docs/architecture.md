@@ -54,27 +54,30 @@ load reports while something else is visible.
 | Layer | Entry points | Notes |
 |---|---|---|
 | Navigation (M1 / ADR-027) | `resolve_navigation(&str) -> NavigationDecision` | `Url(String)` is a decision, **not** authorization |
-| Tab (M2) | `TabMachine::handle(TabEvent) -> TabOutcome`, `snapshot()`/`from_snapshot()` | `Navigate`/`Commit`/`Fail`/`Stop`/`Back`/`Forward`/`Reload`/`SetTitle`/`SetFavicon`; `SnapshotError` implements `Display` + `Error` |
-| Container (M3–M6 / ADR-023) | `TabContainer::handle(ContainerEvent)`, `to_session_text()`/`from_session_text()` | events address tabs by id; titles/favicons are per history entry (ADR-014/015); `SessionParseError` implements `Display` + `Error` |
-| Workspace (M7/M15/M17) | `Workspace::handle(WorkspaceEvent)`, `observe_text()`, `to_workspace_text()`/`from_workspace_text()` | `MoveWindow` (ADR-018); single-line-safe `observe_text()` (ADR-019/024/028); embeds container sessions verbatim (ADR-012); error types implement `Display` + `Error` |
+| Tab (M2 / ADR-029) | `TabMachine::handle(TabEvent) -> TabOutcome`, `history()`, `snapshot()`/`from_snapshot()` | `Navigate`/`Commit`/`Fail`/`Stop`/`Back`/`Forward`/`Reload`/`SetTitle`/`SetFavicon`/`ReplaceUrl`; `SnapshotError` implements `Display` + `Error` |
+| Container (M3–M6 / ADR-023, ADR-029) | `TabContainer::handle(ContainerEvent)`, `tab_history()`, `to_session_text()`/`from_session_text()` | events address tabs by id; titles/favicons are per history entry (ADR-014/015); `SessionParseError` implements `Display` + `Error` |
+| Workspace (M7/M15/M17/ADR-029) | `Workspace::handle(WorkspaceEvent)`, `tab_history()`, `container_next_id()`, `observe_text()`, `to_workspace_text()`/`from_workspace_text()` | `MoveWindow` (ADR-018); single-line-safe `observe_text()` (ADR-019/024/028); embeds container sessions verbatim (ADR-012); error types implement `Display` + `Error` |
 
 Outcomes carry at most one effect request: `TabEffect::StartLoad(url)` — a
 request the host executes under its own network policy. A returned URL is
 never an authorization (ADR-004).
 
-## JS bridge (M8, M10, M13, M14, ADR-025)
+## JS bridge (M8, M10, M13, M14, ADR-025, ADR-029)
 
 `crates/browser-core-wasm` exposes the same semantics over wasm-bindgen with
 the Rust names verbatim (`resolve_navigation`, `WorkspaceBinding`,
-`new_window`, `move_window`, `container_navigate`, …). Event methods are
-total: invalid events return `{ noop }` results and never throw. Session
-boundary methods (`container_session_text`, `container_set_session_text`,
-`workspace_set_session_text`) throw JS `Error` instances with stable error
-code messages (`"unknown_window"`, `"malformed_session"`,
-`"malformed_workspace"`, `"id_out_of_range"`) and enforce `u32` ID bounds on
-import. The npm package assembles three release glue flavors (`nodejs`,
-`bundler`, `web`) with explicit ESM/CJS sub-manifests, typed TypeScript
-snapshot interfaces, and an `exports` map (ADR-016/017).
+`new_window`, `move_window`, `container_navigate`, `container_replace_url`,
+`container_history`, …). Event methods are total: invalid events return
+`{ noop }` results and never throw. `new_window` and `container_new_tab` guard
+their respective `next_id` counters against `u32::MAX` (returning
+`noop: "id_space_exhausted"` without mutating state, ADR-029). Query and
+session boundary methods (`container_history`, `container_session_text`,
+`container_set_session_text`, `workspace_set_session_text`) throw JS `Error`
+instances with stable error code messages (`"unknown_window"`, `"unknown_tab"`,
+`"malformed_session"`, `"malformed_workspace"`, `"id_out_of_range"`) and
+enforce `u32` ID bounds on import. The npm package assembles three release glue
+flavors (`nodejs`, `bundler`, `web`) with explicit ESM/CJS sub-manifests, typed
+TypeScript snapshot and history interfaces, and an `exports` map (ADR-016/017).
 
 ## Session & observation formats
 
@@ -121,7 +124,7 @@ per step; count drift guards protect every fixture file.
 
 ## Decision records
 
-[ADR-004 through ADR-028](decisions/README.md) under `docs/decisions/` capture
+[ADR-004 through ADR-029](decisions/README.md) under `docs/decisions/` capture
 every accepted policy, each with its milestone or issue evidence. New work
 starts docs-first: milestone/issue + ADR when semantics change, maintainer
 acceptance, then implementation with golden/conformance tests and

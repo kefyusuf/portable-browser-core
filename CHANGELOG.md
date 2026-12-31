@@ -6,6 +6,18 @@ milestone document under `docs/milestones/`.
 
 ## Unreleased
 
+- **ReplaceUrl, history query, and `u32` allocation guard (#56, ADR-029):**
+  Amended ADR-005, ADR-025, and ADR-026: added `TabEvent::ReplaceUrl(String)`
+  (and `container_replace_url`) to replace only the current entry's URL in
+  `Active` without disturbing title, favicon, cursor, or forward history; added
+  read-only `TabMachine::history()`, `TabContainer::tab_history()`,
+  `Workspace::tab_history()`, `Workspace::container_next_id()`, and WASM
+  `container_history(window, tab)` with TypeScript `TabHistory` interfaces;
+  guarded `WorkspaceBinding::new_window` and `container_new_tab` per counter at
+  `u32::MAX` (`noop: "id_space_exhausted"`); simplified `examples/http-host/`
+  using the new APIs (removing the redirect-gap exception from the 1,200-run
+  random comparison) and hardened `shared/render.mjs` for VT/FF/FS/GS/RS/NEL
+  line separators.
 - **HTTP-only example host comparison (#54, no ADR — no semantics):** Added
   `examples/http-host/` implementing the same resumable multi-tab reading
   session twice (`core-host.mjs` over `portable-browser-core` and
