@@ -10,37 +10,38 @@ performs I/O, touches the network, or renders anything.
 
 ## What the package provides
 
-The npm package (see [ADR-016](decisions/ADR-016-npm-packaging.md) and
-[ADR-017](decisions/ADR-017-browser-targets.md)) ships three glue flavors
+The npm package (see [ADR-016](decisions/ADR-016-npm-packaging.md),
+[ADR-017](decisions/ADR-017-browser-targets.md), and
+[ADR-030](decisions/ADR-030-npm-publishing-policy.md)) ships three glue flavors
 over one release WASM binary:
 
-| Flavor | Consumer | Initialization |
+| Flavor | Subpath / Resolution | Initialization |
 |---|---|---|
-| `web/` | A plain WebView loading a `<script type="module">` — no bundler needed | Explicit `await init()` required before calling exports |
-| `bundler/` | A packaged application whose assets go through a bundler | Auto-initialized via ESM WASM import |
-| `nodejs/` | A headless Node host (CI, automation, agent runtimes) | Auto-initialized synchronously on `require` |
+| `web/` | `portable-browser-core/web` (also default `.` export in browsers and common bundlers such as Vite and esbuild) | Explicit `await init()` required before calling exports |
+| `bundler/` | `portable-browser-core/bundler` (opt-in subpath for bundlers configured with native ESM WASM support; common bundlers do **not** set the `"bundler"` export condition) | Auto-initialized via ESM `.wasm` import when supported by the bundler |
+| `nodejs/` | `portable-browser-core` in Node.js (`"node"` condition) | Auto-initialized synchronously on `import` or `require` |
 
 All three expose the identical surface: `resolve_navigation`,
-`WorkspaceBinding` (with its flat event methods, including `move_window`),
-`observe_text()`, and the session passthroughs. Each flavor directory includes
-its own `package.json` (`"type": "module"` for `web/` and `bundler/`,
-`"type": "commonjs"` for `nodejs/`).
+`WorkspaceBinding` (with its flat event methods, including `move_window`,
+`container_replace_url`, and `container_history`), `observe_text()`, and the
+session passthroughs. Each flavor directory includes its own `package.json`
+(`"type": "module"` for `web/` and `bundler/`, `"type": "commonjs"` for
+`nodejs/`).
 
-### Initializing the `web/` target
+### Initializing in browsers, Vite, and WebViews
 
-Unlike `nodejs/` and `bundler/`, the standalone `web/` ES module fetches and
-instantiates the `.wasm` binary asynchronously, so callers must invoke the
-default `init()` export once before using `resolve_navigation` or
+Common bundlers (including Vite and esbuild) do not set the `"bundler"` export
+condition, so the main entry (`portable-browser-core`) resolves to `web/` in
+browsers. Import `portable-browser-core/web` (or the main entry) and invoke
+the default `init()` export once before using `resolve_navigation` or
 `WorkspaceBinding`:
 
-```html
-<script type="module">
-  import init, { resolve_navigation, WorkspaceBinding } from './pkg/web/browser_core_wasm.js';
+```js
+import init, { resolve_navigation, WorkspaceBinding } from 'portable-browser-core/web';
 
-  await init();
-  const decision = resolve_navigation('example.com');
-  const workspace = new WorkspaceBinding();
-</script>
+await init();
+const decision = resolve_navigation('example.com');
+const workspace = new WorkspaceBinding();
 ```
 
 ## Agent decisions vs. engine-owned factual reports

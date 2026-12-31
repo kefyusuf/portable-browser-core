@@ -6,6 +6,18 @@ milestone document under `docs/milestones/`.
 
 ## Unreleased
 
+## 0.1.0 (2026-12-31)
+
+- **npm `0.1.0` package preparation (#58, ADR-030):** Recorded npm-only
+  publishing policy (`portable-browser-core`; Rust crates stay `publish = false`
+  with exact pins), `0.x` versioning and session-compatibility rules, and
+  maintainer-published CI tarball handoff; removed `"private"` from
+  `crates/browser-core-wasm/npm/package.json`; added `./web` and `./bundler`
+  subpath exports; added `npm/README.md` and `npm/THIRD-PARTY-NOTICES.txt`
+  (Rust 1.98.1 standard library, 2 std-bundled crates, and 34 compiled Cargo
+  runtime crates); added `packed-install.cjs`, CI `npm pack` +
+  tarball artifact upload, and `docs/releasing.md`; corrected bundler guidance
+  in `docs/webview-integration.md`.
 - **ReplaceUrl, history query, and `u32` allocation guard (#56, ADR-029):**
   Amended ADR-005, ADR-025, and ADR-026: added `TabEvent::ReplaceUrl(String)`
   (and `container_replace_url`) to replace only the current entry's URL in

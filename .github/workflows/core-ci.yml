@@ -65,6 +65,9 @@ jobs:
           printf '{"type":"module"}\n' > crates/browser-core-wasm/pkg/bundler/package.json
           printf '{"type":"module"}\n' > crates/browser-core-wasm/pkg/web/package.json
           cp crates/browser-core-wasm/npm/package.json crates/browser-core-wasm/pkg/package.json
+          cp crates/browser-core-wasm/npm/README.md crates/browser-core-wasm/pkg/README.md
+          cp crates/browser-core-wasm/npm/THIRD-PARTY-NOTICES.txt crates/browser-core-wasm/pkg/THIRD-PARTY-NOTICES.txt
+          cp LICENSE crates/browser-core-wasm/pkg/LICENSE
           ls -R crates/browser-core-wasm/pkg
       - name: Verify multi-target package structure
         if: matrix.os == 'ubuntu-latest'
@@ -78,6 +81,20 @@ jobs:
       - name: Agent loop example (Node)
         if: matrix.os == 'ubuntu-latest'
         run: node examples/agent-loop.cjs
+      - name: Pack and verify npm tarball
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          mkdir -p target/npm-pack
+          TARBALL=$(npm pack ./crates/browser-core-wasm/pkg --pack-destination target/npm-pack | tail -n 1)
+          test -f "target/npm-pack/$TARBALL"
+          node crates/browser-core-wasm/tests/packed-install.cjs "target/npm-pack/$TARBALL"
+      - name: Upload npm tarball artifact
+        if: matrix.os == 'ubuntu-latest'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: portable-browser-core-npm-tarball
+          path: target/npm-pack/portable-browser-core-*.tgz
+          if-no-files-found: error
 
   cargo-deny:
     name: Cargo deny (advisories, licenses, bans, sources)

@@ -124,7 +124,7 @@ per step; count drift guards protect every fixture file.
 
 ## Decision records
 
-[ADR-004 through ADR-029](decisions/README.md) under `docs/decisions/` capture
+[ADR-004 through ADR-030](decisions/README.md) under `docs/decisions/` capture
 every accepted policy, each with its milestone or issue evidence. New work
 starts docs-first: milestone/issue + ADR when semantics change, maintainer
 acceptance, then implementation with golden/conformance tests and

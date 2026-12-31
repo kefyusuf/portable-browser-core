@@ -18,12 +18,23 @@
         "types": "./web/browser_core_wasm.d.ts",
         "default": "./web/browser_core_wasm.js"
       }
+    },
+    "./web": {
+      "types": "./web/browser_core_wasm.d.ts",
+      "default": "./web/browser_core_wasm.js"
+    },
+    "./bundler": {
+      "types": "./bundler/browser_core_wasm.d.ts",
+      "default": "./bundler/browser_core_wasm.js"
     }
   },
   "files": [
     "nodejs/",
     "bundler/",
-    "web/"
+    "web/",
+    "README.md",
+    "LICENSE",
+    "THIRD-PARTY-NOTICES.txt"
   ],
   "license": "MIT",
   "keywords": [
@@ -34,7 +45,6 @@
     "agent",
     "llm"
   ],
-  "private": true,
   "repository": {
     "type": "git",
     "url": "https://github.com/kefyusuf/portable-browser-core"
